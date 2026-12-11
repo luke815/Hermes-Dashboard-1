@@ -906,14 +906,14 @@ function renderNow(d) {
       '<div class="row"><span class="l">Change over 7 days</span><span class="' + cls(R.change_7d) + '">' + fmt.sgn(R.change_7d, 2) + '</span></div>' +
       (near ? '<div class="row"><span class="l">Distance to the ' + near + ' line</span><span class="chip warn">' + fmt.num(Math.abs(s - (near === 'cold' ? cold : hot)), 2) + '</span></div>' : '') +
       '<div class="row"><span class="l">Model 10-day BTC forecast</span><span>' + fmt.pct(d.forecast && d.forecast.btc_10d, 2) + '</span></div>' +
-      '<div class="foot">' + (R.validated === true ? esc(R.note || '') : 'Not validated out of sample: context, not a signal. The four-factor score failed the three-period holdout; see the Research tab.') + '</div>' +
+      '<div class="foot">Trend composite, context only. ' + (R.validated === true ? esc(R.note || '') : 'Not validated out of sample: context, not a signal. The four-factor score failed the three-period holdout; see the Research tab.') + '</div>' +
       '</div>';
   } else if (d.regime) {
     // no score for the panel's last day: say so, never show a zone for a day that was not scored
     html += '<div class="card"><h3>Heat score <span class="chip">not scored</span></h3>' +
       '<div class="row"><span class="l">Panel ends</span><span>' + esc(d.panel_end || '–') + '</span></div>' +
       '<div class="row"><span class="l">Last day scored</span><span>' + esc(heatThrough(d) || '–') + '</span></div>' +
-      '<div class="foot">The heat score has not been computed for the latest panel day, so no zone is shown.</div></div>';
+      '<div class="foot">Trend composite, context only. The heat score has not been computed for the latest panel day, so no zone is shown.</div></div>';
   }
   // Positioning watch card. The numbers come from d.q1, which the assembler
   // copies from the scored results file. A window below 20 episodes across
