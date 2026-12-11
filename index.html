@@ -209,7 +209,7 @@
   tbody tr.click { cursor: pointer; } tbody tr.click:hover td { background: var(--raised); }
   .pos { color: var(--up); } .neg { color: var(--down); } .mute { color: var(--text-3); }
   .status { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--text-2); white-space: nowrap; }
-  .status.active, .status.ok, .status.admitted { border-color: var(--up); color: var(--up); }
+  .status.active, .status.ok, .status.admitted, .status.ahead { border-color: var(--up); color: var(--up); }
   .status.watch, .status.lag, .status.insufficient, .status.running, .status.prereg { border-color: var(--warn); color: var(--warn); }
   .status.stale, .status.rejected, .status.void { border-color: var(--down); color: var(--down); }
   .status.dropped, .status.note, .status.ops, .status.queued { color: var(--text-3); }
@@ -823,6 +823,12 @@ function renderNow(d) {
       '<div class="row"><span class="l">Model 10-day BTC forecast</span><span>' + fmt.pct(d.forecast && d.forecast.btc_10d, 2) + '</span></div>' +
       '<div class="foot">' + (R.validated === true ? esc(R.note || '') : 'Not validated out of sample: context, not a signal. The four-factor score failed the three-period holdout; see the Research tab.') + '</div>' +
       '</div>';
+  } else if (d.regime) {
+    // no score for the panel's last day: say so, never show a zone for a day that was not scored
+    html += '<div class="card"><h3>Heat score <span class="chip">not scored</span></h3>' +
+      '<div class="row"><span class="l">Panel ends</span><span>' + esc(d.panel_end || '–') + '</span></div>' +
+      '<div class="row"><span class="l">Last day scored</span><span>' + esc(R.scored_through || '–') + '</span></div>' +
+      '<div class="foot">The heat score has not been computed for the latest panel day, so no zone is shown.</div></div>';
   }
   // Positioning watch card. The numbers come from d.q1, which the assembler
   // copies from the scored results file. A window below 20 episodes across
@@ -1428,7 +1434,9 @@ function renderHealth(d) {
   if (!rows.length) { markEmpty('sec-health', 'ops', 'data sources'); return; }
   $('#health-box').innerHTML = table([['Series', ''], ['Source', ''], ['Last', ''], ['Rows', 'num'], ['Status', '']], rows.map((r) => {
     const h = ageHours(r.last); const st = r.status || (h == null ? 'stale' : h > 72 ? 'stale' : h > 26 ? 'lag' : 'ok');
-    return [esc(r.series) + (r.note ? '<div class="mute" style="font-size:12px;white-space:normal">' + esc(r.note) + '</div>' : ''), esc(r.source) + (r.venue ? ', ' + esc(r.venue) : ''), esc(r.last) + ' <span class="mute">' + ageText(h) + '</span>', fmt.int(r.rows), '<span class="status ' + esc(st) + '">' + esc(st) + '</span>'];
+    const sub = [r.producer, r.note].filter(Boolean).map((x) => '<div class="mute" style="font-size:12px;white-space:normal">' + esc(x) + '</div>').join('');
+    const raw = r.raw_last && r.raw_last !== r.last ? '<div class="mute" style="font-size:12px">raw data to ' + esc(r.raw_last) + '</div>' : '';
+    return [esc(r.series) + sub, esc(r.source) + (r.venue ? ', ' + esc(r.venue) : ''), esc(r.last || '–') + ' <span class="mute">' + ageText(h) + '</span>' + raw, fmt.int(r.rows), '<span class="status ' + esc(st) + '">' + esc(st) + '</span>'];
   }));
 }
 function renderJobs(d) {
