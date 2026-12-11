@@ -82,6 +82,7 @@
   nav.tabs a:hover { color: var(--text); }
   .banner { margin: 14px 0 0; padding: 10px 14px; border-radius: var(--radius); background: var(--warn-soft); border: 1px solid var(--warn); font-size: 13px; display: none; }
   .banner.show { display: block; }
+  .banner .btn { margin-left: 10px; padding: 2px 10px; }
 
   /* Tabs and sections */
   .tab { display: none; } .tab.on { display: block; }
@@ -207,7 +208,7 @@
   tr:last-child td { border-bottom: 0; }
   td.wrap { white-space: normal; min-width: 220px; color: var(--text-2); }
   tbody tr.click { cursor: pointer; } tbody tr.click:hover td { background: var(--raised); }
-  .pos { color: var(--up); } .neg { color: var(--down); } .mute { color: var(--text-3); }
+  .pos { color: var(--up); } .neg { color: var(--down); } .mute { color: var(--text-3); } .wtxt { color: var(--warn); }
   .status { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--text-2); white-space: nowrap; }
   .status.active, .status.ok, .status.admitted, .status.ahead { border-color: var(--up); color: var(--up); }
   .status.watch, .status.lag, .status.insufficient, .status.running, .status.prereg { border-color: var(--warn); color: var(--warn); }
@@ -394,7 +395,7 @@
 
     <section id="sec-extremes">
       <header><h2>Extremes</h2><span class="age" id="age-extremes"></span></header>
-      <p class="lead">Today's outliers in crowding, participation and stretch across the liquid universe.</p>
+      <p class="lead" id="ext-lead">Today's outliers in crowding, participation and stretch across the liquid universe.</p>
       <div id="ext-box"></div>
     </section>
 
@@ -469,7 +470,7 @@
     </section>
     <section id="sec-sweep">
       <header><h2>Signal sweep</h2><span class="age" id="age-sweep"></span></header>
-      <p class="lead">What the automated search has covered and what happened when leaders were confirmed out of sample. Train scores are not evidence; the confirmation column is.</p>
+      <p class="lead" id="sweep-lead">What the automated search has covered and what happened when leaders were confirmed out of sample. Train scores are not evidence; the confirmation column is.</p>
       <div class="strip" id="sw-strip"></div>
       <div class="two"><div><h3 class="sub-h">Leaders on train</h3><div id="sw-lead-box"></div></div><div><h3 class="sub-h">Latest confirmations</h3><div id="sw-conf-box"></div></div></div>
     </section>
@@ -490,6 +491,7 @@
     </section>
     <section id="sec-candidates">
       <header><h2>Candidate cells</h2><span class="age" id="age-candidates"></span></header>
+      <p class="lead" id="cand-lead"></p>
       <div id="cand-box"></div>
     </section>
     <section id="sec-library">
@@ -519,7 +521,7 @@
   </div>
 
   <div class="foot">
-    <span id="foot-note">Reads data.json written by the Hermes research agent, and live.json every minute.</span>
+    <span id="foot-note">Reads data.json written by the Hermes research agent, and live.json every minute. Checks for a newer data.json every 10 minutes and offers a reload.</span>
     <span><a id="dl" href="data.json" download>Download data.json</a></span>
   </div>
 </div>
@@ -570,6 +572,27 @@ function stamp(id, asOf, label) {
   el.title = 'As of ' + asOf;
   el.style.display = '';
 }
+/* A section kept on purpose after its producer stopped: its date and age in a grey pill, not an age alarm. */
+function stampRetired(id, asOf, label) {
+  stamp(id, asOf, label);
+  const el = document.getElementById(id); if (el && asOf) el.className = 'age';
+}
+/* A key built once that nothing refreshes: more than 3 days behind the panel's last close. */
+const isFrozen = (asOf, d) => !!(asOf && d && d.panel_end) && daysBetween(String(asOf), d.panel_end) > 3;
+const SWEEP_STOP = 'stopped 2026-11-26 (N1)';
+const sweepNote = (asOf) => SWEEP_STOP + '; figures to ' + (asOf ? String(asOf).slice(0, 10) : '–') + '; not evidence (A1-A4)';
+
+/* Inputs with no committed producer since the retired LLM refresh (build_data_json NO_PULLER). The reason is shown only
+   beside a reading that has stopped, never beside a current one, so it drops away once a producer lands. */
+const NO_PRODUCER = [[/basis_venue|basis_pct/, 'the key reads venue rows only; the History chart has the tenor basis'], [/basis/, 'no producer (N10)'], [/oiw|perp_premium/, 'no producer'], [/^rv|_rv|ivrv|vrp|vol_of_vol/, 'realized vol has no producer']];
+function staleNote(id) { const m = NO_PRODUCER.find(([re]) => re.test(String(id || ''))); return m ? m[1] : 'not updating'; }
+/* 'last <date>' for a reading that ends before the reference day; more than 2 days behind, amber with the reason. '' when current. */
+function staleTag(asOf, ref, id) {
+  if (!asOf || !ref) return '';
+  const a = String(asOf).slice(0, 10), b = String(ref).slice(0, 10); if (a >= b) return '';
+  const far = daysBetween(a, b) > 2;
+  return '<span class="' + (far ? 'wtxt' : 'mute') + '">last ' + esc(a) + (far ? ', ' + esc(staleNote(id)) : '') + '</span>';
+}
 
 /* Sections with no data are hidden and listed in the tab's pending line. */
 const pending = {};
@@ -610,6 +633,9 @@ function prepSeries(d) {
   SER.idx = new Map(SER.dates.map((t, i) => [t, i]));
 }
 function lastIdx(arr) { if (!arr) return -1; for (let i = arr.length - 1; i >= 0; i--) if (isNum(arr[i])) return i; return -1; }
+function seriesEnd(arr) { const i = lastIdx(arr); return i >= 0 ? SER.dates[i] || null : null; }
+/* Last day with a heat score: the builder's regime.scored_through, or the same thing read off series.heat in older files. */
+function heatThrough(d) { return (d.regime && d.regime.scored_through) || seriesEnd(SER.S.heat); }
 function retBack(arr, n, at) { const i = at ?? lastIdx(arr); if (i < n || !isNum(arr[i]) || !isNum(arr[i - n]) || !arr[i - n]) return null; return (arr[i] / arr[i - n] - 1) * 100; }
 function mean(a) { const v = a.filter(isNum); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null; }
 function smaAt(arr, n, i) { if (i < n - 1) return null; const s = arr.slice(i - n + 1, i + 1); return s.every(isNum) ? s.reduce((x, y) => x + y, 0) / n : null; }
@@ -636,8 +662,10 @@ const DERIV_NOTE = { 'Implied minus realized': 'positive: options price more mov
 function vrpSeries(a) { const iv = SER.S['dvol_' + a], rv = SER.S['rv_' + a]; if (!iv || !rv) return null; return iv.map((x, i) => isNum(x) && isNum(rv[i]) ? x - rv[i] : null); }
 /* Friendly labels for the derivatives library's raw measure ids, when the key comes from build_derivatives_key.py. */
 const DERIV_LABEL = { dvol_level: 'DVOL', dvol_chg_7: 'DVOL, 7d change', dvol_pct_252: 'DVOL percentile', dvol_minus_rv30: 'Implied minus 30d realized', atm_iv_7: 'ATM implied vol, 7d', atm_iv_30: 'ATM implied vol, 30d', atm_iv_90: 'ATM implied vol, 90d', atm_term_slope: 'ATM term slope', atm_inversion: 'ATM term inversion', skew_25d_7: '25d skew, 7d tenor', skew_25d_30: '25d skew, 30d tenor', skew_25d_90: '25d skew, 90d tenor', skew_chg_5: '25d skew, 5d change', skew_term_slope: 'Skew term slope', risk_reversal_30: '25d risk reversal, 30d tenor', basis_venue: 'Basis, annualized', basis_pct_252: 'Basis percentile', perp_premium: 'Funding, OI-weighted, annualized', funding_oiw: 'Funding, OI-weighted', funding_oiw_avg_7: 'Funding, OI-weighted, 7d avg', funding_persist_high_oiw: 'Days of high funding', funding_persist_low_oiw: 'Days of low funding', funding_dispersion_oiw: 'Funding dispersion across venues', rv_7: 'Realized vol, 7d', rv_30: 'Realized vol, 30d', rv_ratio_7_30: 'Realized vol, 7d over 30d', vol_of_vol_30: 'Vol of vol, 30d', skew_25d: 'Skew', rr_25d: '25d risk reversal', basis_level: 'Basis, annualized', basis_chg_7: 'Basis, 7d change', funding_level: 'Funding' };
-/* Overview strip: the derivatives key's measure when it has it, so both tabs show the same number; otherwise the series. */
-const GLANCE = [['DVOL', 'dvol_level', 'DVOL', 'vol pts'], ['Implied minus 30d realized', 'dvol_minus_rv30', 'Implied minus realized', 'vol pts'], ['25d skew, 30d tenor', 'skew_25d_30', 'Skew', 'vol pts'], ['25d risk reversal, 30d tenor', 'risk_reversal_30', '25d risk reversal', 'vol pts'], ['Basis, annualized', 'basis_venue', 'Basis, annualized', '%'], ['Funding, OI-weighted', 'funding_oiw', 'Funding, OI-weighted', '% / 8h']];
+/* Overview strip: the derivatives key's measure when it has it, so both tabs show the same number; otherwise the series.
+   Basis always reads the series (key id null): the key's basis_venue averages venue rows only and stopped on 2026-11-04.
+   OI-weighted funding and implied minus realized are left out: their inputs have had no producer since 2026-11-28. */
+const GLANCE = [['DVOL', 'dvol_level', 'DVOL', 'vol pts'], ['25d skew, 30d tenor', 'skew_25d_30', 'Skew', 'vol pts'], ['25d risk reversal, 30d tenor', 'risk_reversal_30', '25d risk reversal', 'vol pts'], ['Basis, annualized', null, 'Basis, annualized', '%']];
 function glanceRows(d) {
   const key = d.derivatives && d.derivatives.assets ? d.derivatives : null;
   const own = derivativesFromSeries(d);
@@ -646,7 +674,7 @@ function glanceRows(d) {
     const fromKey = new Map(((key && key.assets[a]) || []).map((r) => [r.name, r]));
     const fromSer = new Map(((own.assets[a]) || []).map((r) => [r.name, r]));
     out[a] = GLANCE.map(([label, id, serName, unit]) => {
-      const k = fromKey.get(id);
+      const k = id ? fromKey.get(id) : null;
       if (k && isNum(k.value)) { if (key.as_of) asOf = key.as_of; return { ...k, label, unit, decimals: Math.max(1, Math.min(k.decimals ?? 2, unit === '% / 8h' ? 4 : 2)) }; }
       const s = fromSer.get(serName); return s ? { ...s, label: s.name } : null; // series rows keep their own, less specific, name
     }).filter(Boolean);
@@ -691,18 +719,68 @@ function logDecision(r) {
 const isVerdict = (dec) => ['admitted', 'rejected', 'insufficient', 'void'].includes(dec);
 
 /* ---------- loading ---------- */
+const RELOAD_FLAG = 'hermes-fresh-load';
+let DATA_TAG = '';
+const fileTag = (r) => (r && r.headers && (r.headers.get('etag') || r.headers.get('last-modified'))) || '';
 async function loadData() {
+  // after the new-data banner's Reload, skip every cache once, so the reload cannot come back with the file it replaced
+  let fresh = false;
+  try { fresh = sessionStorage.getItem(RELOAD_FLAG) === '1'; if (fresh) sessionStorage.removeItem(RELOAD_FLAG); } catch (e) {}
   try {
     const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 15000);
-    const r = await fetch('data.json?v=' + Math.floor(Date.now() / 300000), { signal: ctrl.signal });
+    const r = await fetch('data.json?v=' + (fresh ? Date.now() : Math.floor(Date.now() / 300000)), fresh ? { signal: ctrl.signal, cache: 'no-store' } : { signal: ctrl.signal });
     clearTimeout(t);
     if (!r.ok) throw new Error('HTTP ' + r.status);
+    const tag = fileTag(r);
     const d = await r.json();
     if (!d.series || !d.series.date) throw new Error('data.json has no series.date');
+    // only a file that loaded counts as 'the file on the page'; after a failed or cut-off load the check reads the file in full
+    DATA_TAG = tag;
     return d;
   } catch (err) {
     return { load_error: String(err.message || err), series: { date: [] } };
   }
+}
+
+/* ---------- newer data.json ----------
+   The page is drawn once from the file it loaded; charts and tab state are built once, so a newer build is announced
+   with a reload button, never drawn in place. Checked every 10 minutes while the tab is visible, and when it comes back
+   into view. A file counts as newer when its generated_at, or any meta.as_of stamp (key files, macro), is later. */
+const stampMs = (s) => { const x = Date.parse(s); return isFinite(x) ? x : -Infinity; };
+function newestStamp(d) {
+  let best = d && d.generated_at ? String(d.generated_at) : '';
+  for (const v of Object.values((d && d.meta && d.meta.as_of) || {})) if (typeof v === 'string' && stampMs(v) > stampMs(best)) best = v;
+  return best;
+}
+let NEW_CHECKED = 0, NEW_BUSY = false, NEW_TAG = '';
+async function checkNew() {
+  if (NEW_BUSY || !DATA) return;
+  NEW_BUSY = true; NEW_CHECKED = Date.now();
+  // one timer covers the HEAD, the GET and reading the body, so a stalled request cannot leave NEW_BUSY set for good
+  const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 30000);
+  try {
+    const url = 'data.json?v=' + Date.now();
+    // a HEAD first: the ETag or Last-Modified of the loaded file, or of a file already announced, means there is nothing
+    // new to read, so the full file is not downloaded again every 10 minutes
+    if (DATA_TAG || NEW_TAG) { try { const h = await fetch(url, { method: 'HEAD', cache: 'no-store', signal: ctrl.signal }); const tag = h.ok ? fileTag(h) : ''; if (tag && (tag === DATA_TAG || tag === NEW_TAG)) return; } catch (e) { if (ctrl.signal.aborted) return; } }
+    const r = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
+    if (!r.ok) return;
+    const f = await r.json();
+    if (f && f.series && stampMs(newestStamp(f)) > stampMs(newestStamp(DATA))) { showNewData(f); NEW_TAG = fileTag(r); }
+  } catch (e) {
+    // offline, timed out or mid-deploy: the next check tries again
+  } finally { clearTimeout(t); NEW_BUSY = false; }
+}
+function showNewData(f) {
+  const b = $('#banner'); if (!b) return;
+  const when = (s) => shortDate(s) + (String(s).length > 10 ? ' ' + String(s).slice(11, 16) + ' UTC' : '');
+  const built = f.generated_at && stampMs(f.generated_at) > stampMs(DATA && DATA.generated_at);
+  b.innerHTML = (built ? 'New daily data built ' + esc(when(f.generated_at)) : 'data.json updated ' + esc(when(newestStamp(f)))) +
+    (f.panel_end ? ', daily close ' + esc(shortDate(f.panel_end)) : '') + '. ' +
+    (DATA && DATA.load_error ? 'This page could not load data.json earlier' : 'This page still shows ' + (DATA && DATA.generated_at ? 'the build of ' + esc(when(DATA.generated_at)) + (DATA.panel_end ? ' (close ' + esc(shortDate(DATA.panel_end)) + ')' : '') : 'an older file')) +
+    ' and does not redraw on its own.<button type="button" class="btn" id="reload-btn">Reload</button>';
+  b.classList.add('show');
+  $('#reload-btn').addEventListener('click', () => { try { sessionStorage.setItem(RELOAD_FLAG, '1'); } catch (e) {} location.reload(); });
 }
 
 /* ---------- charts ---------- */
@@ -751,10 +829,11 @@ function renderTop(d) {
   if (ei >= 0) { $('#t-eth').textContent = '$' + fmt.int(S.eth[ei]); const r1 = retBack(S.eth, 1); $('#t-eth-1d').innerHTML = '<span class="' + cls(r1) + '">' + fmt.pct(r1, 1) + '</span>'; }
   const h = d.regime && d.regime.score;
   $('#t-heat').textContent = fmt.sgn(h, 2);
+  if (!isNum(h) && !d.load_error) { const thru = heatThrough(d); $('#t-heat').title = 'Not scored for the panel’s last day' + (thru ? '; scored through ' + thru : ''); }
   const age = ageHours(d.panel_end);
   const state = d.load_error ? 'bad' : age == null ? '' : age > 72 ? 'bad' : age > 26 ? 'warn' : 'ok';
   $('#m-data').innerHTML = '<span class="dot ' + state + '"></span>' + (d.load_error ? 'data.json failed to load' : 'Daily close ' + shortDate(d.panel_end) + ' · built ' + (d.generated_at ? String(d.generated_at).slice(11, 16) + ' UTC' : '–'));
-  $('#m-data').title = 'Panel end ' + (d.panel_end || '–') + ', generated ' + (d.generated_at || '–') + (d.meta && d.meta.touched_at ? ', hourly check ' + d.meta.touched_at : '');
+  $('#m-data').title = 'Panel end ' + (d.panel_end || '–') + ', generated ' + (d.generated_at || '–');
   if (d.load_error) { $('#banner').textContent = 'data.json could not be loaded (' + d.load_error + '). Nothing below is current.'; $('#banner').classList.add('show'); }
   else if (age != null && age > 72) { $('#banner').textContent = 'The daily panel ends ' + d.panel_end + ', ' + Math.round(age / 24) + ' days ago. The agent’s daily refresh may have stopped.'; $('#banner').classList.add('show'); }
 }
@@ -770,15 +849,17 @@ function renderNow(d) {
   const above = [ma20, ma50, ma200].map((m) => m == null ? null : p > m);
   const nUp = above.filter((x) => x === true).length;
   const trend = nUp === 3 ? 'Uptrend' : nUp === 0 ? 'Downtrend' : nUp === 2 ? 'Mixed, leaning up' : 'Mixed, leaning down';
-  const C = d.cycle || {}, cb = C.btc || {};
-  const hi60 = Math.max(...S.btc.slice(Math.max(0, i - 59), i + 1).filter(isNum));
+  // near the 60-day high or low: cycle.py's definition (the last 60 closes, within 5%), computed from the closes so it moves with the panel
+  const w60 = S.btc.slice(Math.max(0, i - 59), i + 1).filter(isNum);
+  const hi60 = Math.max(...w60), lo60 = Math.min(...w60);
+  const nearHi = w60.length === 60 && p >= hi60 * 0.95, nearLo = w60.length === 60 && p <= lo60 * 1.05;
   const dd60 = (p / hi60 - 1) * 100;
   const rv30 = rvol(S.btc, 30, i), rv90 = rvol(S.btc, 90, i);
   const ethbtc = S.eth ? S.eth.map((e, k) => isNum(e) && isNum(S.btc[k]) ? e / S.btc[k] : null) : null;
   let html = '';
   html += '<div class="card"><h3>BTC trend <span class="mute">' + shortDate(SER.dates[i]) + ' close</span></h3>' +
     '<div class="big">' + esc(trend) + '</div>' +
-    '<div class="chips">' + chip('20d', above[0]) + chip('50d', above[1]) + chip('200d', above[2]) + (cb.candidate_bottom ? '<span class="chip cold">near 60d low</span>' : '') + (cb.candidate_top ? '<span class="chip hot">near 60d high</span>' : '') + '</div>' +
+    '<div class="chips">' + chip('20d', above[0]) + chip('50d', above[1]) + chip('200d', above[2]) + (nearLo ? '<span class="chip cold" title="within 5% of the lowest of the last 60 closes, $' + fmt.int(lo60) + '">near 60d low</span>' : '') + (nearHi ? '<span class="chip hot" title="within 5% of the highest of the last 60 closes, $' + fmt.int(hi60) + '">near 60d high</span>' : '') + '</div>' +
     '<div class="row"><span class="l">Return 7d / 30d / 90d</span><span><span class="' + cls(retBack(S.btc, 7)) + '">' + fmt.pct(retBack(S.btc, 7), 1) + '</span> / <span class="' + cls(retBack(S.btc, 30)) + '">' + fmt.pct(retBack(S.btc, 30), 1) + '</span> / <span class="' + cls(retBack(S.btc, 90)) + '">' + fmt.pct(retBack(S.btc, 90), 1) + '</span></span></div>' +
     '<div class="row"><span class="l">From 60-day high</span><span class="' + cls(dd60) + '">' + fmt.pct(dd60, 1) + '</span></div>' +
     '<div class="row"><span class="l">vs 50d / 200d average</span><span>' + fmt.pct(ma50 ? (p / ma50 - 1) * 100 : null, 1) + ' / ' + fmt.pct(ma200 ? (p / ma200 - 1) * 100 : null, 1) + '</span></div>' +
@@ -800,13 +881,17 @@ function renderNow(d) {
   if (I) {
     const b = I.breadth || {}, f = I.funding || {}, pc = I.pct_1y || {};
     const share = (x) => isNum(x) ? Math.round(x * 100) + '%' : '–';
-    const medBps = isNum(f.median) ? f.median * 10000 : null; // stored as a fraction per funding interval
-    html += '<div class="card"><h3>Breadth <span class="mute">' + (I.universe_n ? fmt.int(I.universe_n) + ' names' : '') + '</span></h3>' +
+    // stored as a fraction per funding interval; per day once the key's unit says so (panel_xs funding is a daily sum since A1)
+    const medBps = isNum(f.median) ? f.median * 10000 : null, perDay = /per day/i.test(String(f.unit || ''));
+    // the key is written by scripts/internals.py, which nothing schedules: its date goes in the header, and a chip when it trails the panel
+    const lagDays = I.as_of && d.panel_end ? daysBetween(String(I.as_of), d.panel_end) : null;
+    html += '<div class="card"><h3>Breadth <span class="mute">' + [I.universe_n ? fmt.int(I.universe_n) + ' names' : '', I.as_of ? 'as of ' + esc(I.as_of) : ''].filter(Boolean).join(' · ') + '</span></h3>' +
+      (lagDays != null && lagDays > 1 ? '<div class="chips"><span class="chip warn">not refreshed since ' + esc(I.as_of) + '</span></div>' : '') +
       '<div class="big">' + share(b.above_50d) + ' <span style="font-size:14px;font-weight:400;color:var(--text-2)">above 50-day</span></div>' +
       '<div class="row"><span class="l">Above 50d, trailing-year rank</span><span>' + pctBar(pc.above_50d) + '</span></div>' +
       '<div class="row"><span class="l">Above 200d</span><span>' + share(b.above_200d) + (isNum(pc.above_200d) ? ' · ' + ord(pc.above_200d * 100) + ' pct' : '') + '</span></div>' +
       '<div class="row"><span class="l">30d highs minus lows</span><span class="' + cls(b.new_highs_minus_lows) + '">' + (isNum(b.new_highs_minus_lows) ? fmt.sgn(b.new_highs_minus_lows * 100, 0) + '%' : '–') + '</span></div>' +
-      '<div class="row"><span class="l">Median funding</span><span>' + (medBps != null ? fmt.num(medBps, 2) + ' bps / interval' : '–') + '</span></div>' +
+      '<div class="row"><span class="l">Median funding</span><span>' + (medBps != null ? fmt.num(medBps, 2) + (perDay ? ' bps / day' : ' bps / interval') : '–') + '</span></div>' +
       '<div class="row"><span class="l">Names with negative funding</span><span>' + share(f.share_negative ?? f.share_crowded) + '</span></div>' +
       '</div>';
   }
@@ -827,7 +912,7 @@ function renderNow(d) {
     // no score for the panel's last day: say so, never show a zone for a day that was not scored
     html += '<div class="card"><h3>Heat score <span class="chip">not scored</span></h3>' +
       '<div class="row"><span class="l">Panel ends</span><span>' + esc(d.panel_end || '–') + '</span></div>' +
-      '<div class="row"><span class="l">Last day scored</span><span>' + esc(R.scored_through || '–') + '</span></div>' +
+      '<div class="row"><span class="l">Last day scored</span><span>' + esc(heatThrough(d) || '–') + '</span></div>' +
       '<div class="foot">The heat score has not been computed for the latest panel day, so no zone is shown.</div></div>';
   }
   // Positioning watch card. The numbers come from d.q1, which the assembler
@@ -845,7 +930,7 @@ function renderNow(d) {
     ]);
     html += '<div class="card"><h3>Positioning <span class="chip">scored, not a watch level</span></h3>' +
       table([['Window', ''], ['Drawdown effect', 'num'], ['Crash lift', 'num'], ['False alarm', 'num'], ['Episodes', 'num'], ['Verdict', '']], rows) +
-      '<div class="foot">Read from ' + esc(Q.source) + ', ' + fmt.int(Q.names) + ' pooled names. ' + esc(Q.note || '') + ' A "kept" window here means the drawdown effect kept its sign; the train effect is near zero, 2026 carries it, and a trailing-30-day-return control reproduces it (PASS3 refutation). Context, not a trigger.</div></div>';
+      '<div class="foot">Read from ' + esc(Q.source) + ', ' + fmt.int(Q.names) + ' pooled names. ' + esc(Q.note || '') + ' A fixed result' + (d.meta && d.meta.as_of && d.meta.as_of.q1 ? ', scored ' + esc(String(d.meta.as_of.q1).slice(0, 10)) : '') + '; not refreshed. A "kept" window here means the drawdown effect kept its sign; the train effect is near zero, 2026 carries it, and a trailing-30-day-return control reproduces it (PASS3 refutation). Context, not a trigger.</div></div>';
   }
   box.innerHTML = html;
   stamp('age-now', d.panel_end, 'close');
@@ -864,12 +949,13 @@ function renderSignal(d) {
   html += '<p class="hint" style="margin:6px 0 10px;font-size:13px;color:var(--text-2)">' + (anyAdmitted ? 'A signal is admitted only after it passes validation and test periods it was not fitted on.' : 'Nothing on this page has passed out-of-sample validation. Treat every reading as context for your own decisions, not as a trade call.') + '</p>';
   html += '<div class="strip" style="margin-bottom:8px">' +
     '<div><div class="k">Live ideas / setups</div><div class="v">' + ideas + ' / ' + setups + '</div><div class="n">' + (ideas + setups ? 'see Alts tab' : 'nothing qualifies') + '</div></div>' +
-    '<div><div class="k">Sweep cells scored</div><div class="v">' + fmt.int(W.cells_tested) + '</div><div class="n">' + (isNum(W.cells_enumerated) ? 'of ' + fmt.int(W.cells_enumerated) + ' enumerated' : '') + '</div></div>' +
-    '<div><div class="k">Confirmations shown</div><div class="v">' + conf.length + '</div><div class="n">' + admittedConf + ' admitted</div></div>' +
+    '<div><div class="k">Sweep cells scored</div><div class="v">' + fmt.int(W.cells_tested) + '</div><div class="n">' + (isNum(W.cells_enumerated) ? 'of ' + fmt.int(W.cells_enumerated) + ' enumerated' : '') + (d.sweep ? '<br>' + esc(sweepNote(W.as_of)) : '') + '</div></div>' +
+    '<div><div class="k">Confirmations shown</div><div class="v">' + conf.length + '</div><div class="n">' + admittedConf + ' admitted' + (d.sweep ? ', from the stopped sweep' : '') + '</div></div>' +
     '<div><div class="k">Verdicts in recent log</div><div class="v">' + verdicts.length + '</div><div class="n">' + verdicts.filter((r) => r.decision === 'rejected').length + ' rejected, ' + verdicts.filter((r) => r.decision === 'insufficient').length + ' insufficient</div></div></div>';
   if (verdicts.length) html += '<h3 class="sub-h" style="margin-top:6px">Latest verdicts</h3>' + verdicts.slice(0, 4).map((r) => '<div class="row" style="display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:4px 0;border-bottom:1px solid var(--line-soft)"><span>' + esc(r.what.replace(/^\d{4}-\d{2}-\d{2},?\s*(verdict:\s*)?/i, '')) + '</span><span class="status ' + esc(r.decision) + '">' + esc(r.decision) + '</span></div>').join('');
   $('#signal-box').innerHTML = html;
-  stamp('age-signal', W.as_of || d.generated_at);
+  // the verdict counts come from the research log in this build; the stopped sweep's figures carry their own date above
+  stamp('age-signal', d.generated_at, 'built');
 }
 
 function renderDerivGlance(d) {
@@ -878,7 +964,7 @@ function renderDerivGlance(d) {
     const rows = D.assets[a] || [];
     if (!rows.length) return '';
     return '<div>' + table([[a, ''], ['Now', 'num'], ['7d', 'num'], ['Trailing-year rank', 'num']], rows.map((r) => [
-      esc(r.label || r.name) + (r.unit === '% / 8h' ? ' <span class="mute">' + fmt.num(fundingAnn(r.value), 1) + '% ann.</span>' : ''),
+      esc(r.label || r.name) + (r.unit === '% / 8h' ? ' <span class="mute">' + fmt.num(fundingAnn(r.value), 1) + '% ann.</span>' : '') + ' ' + staleTag(r.as_of, D.as_of, r.key || r.name),
       fmtUnit(r, r.value), '<span class="' + cls(r.chg_7d) + '">' + fmtUnit(r, r.chg_7d, true) + '</span>', pctBar(r.pct_1y)])) + '</div>';
   }).join('');
   if (!html) { markEmpty('sec-deriv-glance', 'overview', 'derivatives'); return; }
@@ -939,11 +1025,15 @@ function renderMainCharts(d) {
   const fcS = fc.addHistogramSeries({ priceFormat: { type: 'custom', formatter: (v) => fmt.pct(v, 1) }, base: 0 });
   const up = css('--up'), down = css('--down');
   fcS.setData(dates.map((t, i) => isNum(fv[i]) ? { time: t, value: fv[i], color: fv[i] >= 0 ? up : down } : { time: t }));
+  // the heat score and the forecast can stop before the panel does; say where, so an empty tail is not read as a flat reading
+  const panelEnd = d.panel_end || dates[dates.length - 1], heatThru = heatThrough(d), fcThru = seriesEnd(fv);
+  const heatNote = heatThru && heatThru < panelEnd ? ' <span class="wtxt">scored through ' + esc(heatThru) + '</span>' : '';
+  const fcNote = fcThru && fcThru < panelEnd ? ' <span class="wtxt">through ' + esc(fcThru) + '</span>' : '';
   const readout = (i) => {
     const j = i == null ? dates.length - 1 : i;
     $('#ro-price').innerHTML = '<b>' + esc(dates[j]) + '</b> · BTC <b>' + fmt.usd(S.btc[j]) + '</b>' + (S.eth ? ' · ETH <b>' + fmt.usd(S.eth[j]) + '</b>' : '');
-    $('#ro-heat').innerHTML = 'Heat <b>' + fmt.sgn(H[j], 2) + '</b>';
-    $('#ro-fc').innerHTML = 'Forecast <b>' + fmt.pct(fv[j], 2) + '</b>';
+    $('#ro-heat').innerHTML = 'Heat <b>' + fmt.sgn(H[j], 2) + '</b>' + heatNote;
+    $('#ro-fc').innerHTML = 'Forecast <b>' + fmt.pct(fv[j], 2) + '</b>' + fcNote;
   };
   readout();
   const key = (t) => typeof t === 'string' ? t : (t && t.year ? t.year + '-' + String(t.month).padStart(2, '0') + '-' + String(t.day).padStart(2, '0') : null);
@@ -1002,6 +1092,8 @@ function renderRelative(d) {
 
 /* Tokenized stocks, ETFs and commodities are not part of the crypto cross-section. */
 const NOT_CRYPTO = new Set('AAPL AMZN AMD AVGO BABA COIN CRCL CRWV GOOGL HOOD INTC META MRVL MSFT MSTR MU NBIS NVDA ORCL TSLA TSM PLTR NFLX SPY QQQ SOXL SOXS TQQQ EWY NVDL TSLL IWM DIA XAU XAG XAUT PAXG CL BZ NATGAS COPPER XPT XPD HK0700 TENCENT SAMSUNG SKHYNIX SKHY ZHIPU ZHONGJI UNITREE ANTHROPIC OPENAI SPCX DRAM SNDK AAOI BMNR STRC CBRS INTW BTCDOM BTC'.split(' '));
+/* A row name that is not a crypto asset: in the set above (BTC itself excepted) or a venue-prefixed name such as XYZ:NVDA. */
+const notCrypto = (s) => String(s || '').includes(':') || (NOT_CRYPTO.has(s) && s !== 'BTC');
 function renderUniverse(d) {
   const U = d.universe_rank;
   if (!U || !U.rows || !U.rows.length) { markEmpty('sec-universe', 'alts', 'universe ranking'); return; }
@@ -1035,8 +1127,13 @@ function renderExtremes(d) {
   const E = d.extremes;
   if (!E || !E.lists || !Object.values(E.lists).some((l) => l && l.length)) { markEmpty('sec-extremes', 'alts', 'extremes board'); return; }
   const titles = { crowded_longs: 'Crowded longs: funding at the top of its range', crowded_shorts: 'Crowded shorts: funding deeply negative', volume_surges: 'Volume surges vs 30-day median', oi_builds: 'Open interest building', oi_flushes: 'Open interest flushed, 7 days', stretched_up: 'Stretched above 20-day, in ATR', stretched_down: 'Stretched below 20-day, in ATR', new_highs: 'New 30-day highs', new_lows: 'New 30-day lows', squeezes: 'Compression: Bollinger width bottom 15th pct' };
-  $('#ext-box').innerHTML = '<div class="grid3">' + Object.keys(E.lists).map((k) => { const rows = E.lists[k] || []; return '<div class="mini"><h4>' + esc(titles[k] || k) + '</h4>' + (rows.length ? rows.slice(0, 10).map((r) => '<div class="row"><span>' + esc(r.symbol) + '</span><span>' + esc(r.value) + (r.aux ? ' <span class="mute">' + esc(r.aux) + '</span>' : '') + '</span></div>').join('') : '<div class="row mute">none today</div>') + '</div>'; }).join('') + '</div>';
-  stamp('age-extremes', E.as_of);
+  // build_extremes.py ran once on the Laevitas panel, which nothing refreshes; when the key trails the panel, say so and grey its pill
+  const frozen = isFrozen(E.as_of, d);
+  let hidden = 0;
+  const lists = {}; for (const k of Object.keys(E.lists)) { const all = E.lists[k] || []; lists[k] = all.filter((r) => !notCrypto(r.symbol)); hidden += all.length - lists[k].length; }
+  $('#ext-lead').textContent = (frozen ? 'Built once on the Laevitas panel to ' + E.as_of + '; not refreshed. Outliers in crowding, participation and stretch across the liquid universe on that day.' : 'Today’s outliers in crowding, participation and stretch across the liquid universe.') + (hidden ? ' ' + hidden + ' rows for tokenized stocks, ETFs and commodities hidden.' : '');
+  $('#ext-box').innerHTML = '<div class="grid3">' + Object.keys(lists).map((k) => { const rows = lists[k]; return '<div class="mini"><h4>' + esc(titles[k] || k) + '</h4>' + (rows.length ? rows.slice(0, 10).map((r) => '<div class="row"><span>' + esc(r.symbol) + '</span><span>' + esc(r.value) + (r.aux ? ' <span class="mute">' + esc(r.aux) + '</span>' : '') + '</span></div>').join('') : '<div class="row mute">' + (frozen ? 'none' : 'none today') + '</div>') + '</div>'; }).join('') + '</div>';
+  if (frozen) stampRetired('age-extremes', E.as_of, 'frozen,'); else stamp('age-extremes', E.as_of);
 }
 
 function ideaCard(x) {
@@ -1063,7 +1160,7 @@ function renderLsBoard(d) {
     const ex = B.excluded || {};
     lists.innerHTML = side('Long candidates', B.longs || [], 'Every name in the top decile is crowded (funding percentile at or above 0.8).') + side('Short candidates', B.shorts || [], 'Every name in the bottom decile is already washed out (funding percentile at or below 0.2).');
     const H = B.history || {}, P = H.periods || {}, L = B.ledger || {};
-    const LBL = { train: (H.first_week ? String(H.first_week).slice(0, 7) : 'start') + ' to 2024-06', validation: '2024-07 to 2025-12', test: '2026' };  // train starts where the history does, not a fixed year
+    const LBL = { train: (H.first_week ? String(H.first_week).slice(0, 7) : 'start') + ' to 2024-06', validation: '2024-07 to 2025-12', test: '2026' + (H.last_week ? ' to ' + String(H.last_week) : '') };  // train starts where the history does; test ends where it does
     const per = ['train', 'validation', 'test'].map((k) => { const v = P[k] || {}; return [esc(LBL[k]), fmt.int(v.weeks), isNum(v.spread_mean) ? pc1(v.spread_mean * 100, 2) + ' <span class="mute">t ' + fmt.num(v.spread_t, 1) + '</span>' : '–', isNum(v.spread_hit) ? Math.round(v.spread_hit * 100) + '%' : '–', isNum(v.long_mean) ? pc1(v.long_mean * 100, 2) + ' <span class="mute">hit ' + Math.round(v.long_hit * 100) + '%</span>' : '–', isNum(v.short_mean) ? pc1(v.short_mean * 100, 2) + ' <span class="mute">hit ' + Math.round(v.short_hit * 100) + '%</span>' : '–', isNum(v.universe_mean) ? pc1(v.universe_mean * 100, 2) : '–', isNum(v.short_vs_universe) ? pc1(v.short_vs_universe * 100, 2) : '–']; });
     rec.innerHTML = '<h3>The rule\'s record <span class="mute">' + (H.weeks ? fmt.int(H.weeks) + ' weeks, ' + esc(H.first_week) + ' to ' + esc(H.last_week) : 'no history') + ' · ' + (B.mode === 'xs' ? 'full point-in-time universe' : '18-alt dashboard universe; the full universe appears when the script runs on the box') + '</span></h3>' +
       '<div class="row"><span class="l">Rule</span><span style="text-align:right;max-width:70%">' + esc(B.rule || '') + '</span></div>' +
@@ -1120,7 +1217,11 @@ function ptStats(a, b) {
 }
 function ptPrep(d) {
   const P = d.pair_inputs;
-  if (P && P.names && P.dates) return { dates: P.dates, names: P.names, as_of: P.as_of, src: 'universe file', funding_unit: P.funding_unit || 'pct_8h' };
+  // the universe file is used only while it is within 3 days of the panel; it was built once on the Laevitas panel, which stopped,
+  // and otherwise the calculator would size pairs on old closes as if they were current
+  const pOk = P && P.names && P.dates && P.as_of && d.panel_end && daysBetween(String(P.as_of), d.panel_end) <= 3;
+  if (pOk) return { dates: P.dates, names: P.names, as_of: P.as_of, src: 'universe file', funding_unit: P.funding_unit || 'pct_8h' };
+  const skipped = P && P.names && P.as_of ? { as_of: P.as_of, n: P.universe_n || Object.keys(P.names).length } : null;
   const S = SER.S; if (!S || !S.date) return null;
   const names = {};
   const add = (sym, arr) => { if (arr && arr.filter(isNum).length > 200) names[sym] = { close: arr.slice(-250) }; };
@@ -1128,7 +1229,7 @@ function ptPrep(d) {
   for (const k of Object.keys(S)) { const m = k.match(/^price_([A-Z0-9]{2,10})$/); if (m) add(m[1], S[k]); }
   const fund = (sym) => { const f = S[sym === 'BTC' ? 'btc_funding' : sym === 'ETH' ? 'eth_funding' : 'funding_' + sym] || S['funding_' + sym]; if (!f) return null; const v = f.slice(-7).filter(isNum); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null; };
   for (const sym of Object.keys(names)) names[sym].funding_7d = fund(sym);
-  return { dates: S.date.slice(-250), names, as_of: d.panel_end, src: 'daily file', funding_unit: 'pct_8h' };
+  return { dates: S.date.slice(-250), names, as_of: d.panel_end, src: 'daily file', funding_unit: 'pct_8h', skipped };
 }
 let ptChart = null, ptSeries = null;
 function renderPair(d) {
@@ -1142,7 +1243,7 @@ function renderPair(d) {
     ['pt-long', 'pt-short', 'pt-win', 'pt-mode', 'pt-cap', 'pt-stop'].forEach((id) => $('#' + id).addEventListener('change', () => renderPair(d)));
     $('#pt-scan').addEventListener('click', () => ptScan(D, +$('#pt-win').value));
   }
-  $('#pair-lead').textContent = 'Size a long against a short with the market exposure hedged out. Betas and spread statistics come from daily closes; carry from the 7-day average funding rate, assuming 8-hour funding. Arithmetic, not a signal. ' + syms.length + ' names from the ' + D.src + (D.as_of ? ', as of ' + D.as_of : '') + '.';
+  $('#pair-lead').textContent = 'Size a long against a short with the market exposure hedged out. Betas and spread statistics come from daily closes; carry from the 7-day average funding rate, assuming 8-hour funding. Arithmetic, not a signal. ' + syms.length + ' names from the ' + D.src + (D.as_of ? ', as of ' + D.as_of : '') + '.' + (D.skipped ? ' The ' + fmt.int(D.skipped.n) + '-name universe file is frozen at ' + D.skipped.as_of + ' (Laevitas panel, not refreshed), so it is not used.' : '');
   const L = sL.value, Sh = sS.value, win = +$('#pt-win').value, mode = $('#pt-mode').value, cap = +$('#pt-cap').value || 100000, stopZ = +$('#pt-stop').value || 2.5;
   if (L === Sh) { $('#pt-strip').innerHTML = '<div class="empty" style="grid-column:1/-1">Pick two different names.</div>'; return; }
   const cl = D.names[L].close.slice(-(win + 1)), cs = D.names[Sh].close.slice(-(win + 1)), cb = D.names.BTC ? D.names.BTC.close.slice(-(win + 1)) : null;
@@ -1201,8 +1302,11 @@ function renderPair(d) {
     ptChart.timeScale().fitContent();
     $('#ro-pt').innerHTML = '<b>' + esc(L) + ' / ' + esc(Sh) + '</b> · z <b>' + fmt.sgn(zNow, 2) + '</b> · h <b>' + fmt.num(h, 2) + '</b>';
   }
+  // built from the universe file above; stock and ETF legs dropped, and the heading says when it stopped
   const PB = d.pairs_board;
-  $('#pb-box').innerHTML = PB && PB.rows && PB.rows.length ? '<h3 class="sub-h">Daily pairs board' + (PB.as_of ? ', as of ' + esc(PB.as_of) : '') + '</h3>' + table([['Long', ''], ['Short', ''], ['Type', ''], ['z', 'num'], ['Half-life', 'num'], ['Coint. p', 'num'], ['Corr', 'num'], ['Carry', 'num']], PB.rows.map((r) => ['<span class="side-long">' + esc(r.long) + '</span>', '<span class="side-short">' + esc(r.short) + '</span>', esc(r.type), fmt.sgn(r.z, 2), isNum(r.half_life) ? fmt.num(r.half_life, 0) + 'd' : '–', fmt.num(r.coint_p, 3), fmt.num(r.corr, 2), fmt.pct(r.carry, 1)]), { tall: true }) : '';
+  const pbRows = PB && Array.isArray(PB.rows) ? PB.rows.filter((r) => !notCrypto(r.long) && !notCrypto(r.short)) : [];
+  const pbHead = PB && isFrozen(PB.as_of, d) ? ', last screened ' + esc(PB.as_of) + ' on the frozen Laevitas panel; not refreshed' : PB && PB.as_of ? ', as of ' + esc(PB.as_of) : '';
+  $('#pb-box').innerHTML = pbRows.length ? '<h3 class="sub-h">Daily pairs board' + pbHead + '</h3>' + (pbRows.length < PB.rows.length ? '<p class="hint" style="margin:0 0 8px">' + (PB.rows.length - pbRows.length) + ' of ' + PB.rows.length + ' pairs with a stock, ETF or commodity leg hidden.</p>' : '') + table([['Long', ''], ['Short', ''], ['Type', ''], ['z', 'num'], ['Half-life', 'num'], ['Coint. p', 'num'], ['Corr', 'num'], ['Carry', 'num']], pbRows.map((r) => ['<span class="side-long">' + esc(r.long) + '</span>', '<span class="side-short">' + esc(r.short) + '</span>', esc(r.type), fmt.sgn(r.z, 2), isNum(r.half_life) ? fmt.num(r.half_life, 0) + 'd' : '–', fmt.num(r.coint_p, 3), fmt.num(r.corr, 2), fmt.pct(r.carry, 1)]), { tall: true }) : '';
 }
 function ptScan(D, win) {
   const box = $('#ps-box'); box.innerHTML = '<div class="empty">Scanning…</div>';
@@ -1251,7 +1355,7 @@ function renderDerivs(d) {
   const assets = Object.keys(D.assets || {}).filter((a) => D.assets[a].length);
   if (!assets.length) { markEmpty('sec-deriv', 'derivatives', 'derivatives readings'); return; }
   $('#deriv-box').innerHTML = assets.map((a) => '<div style="margin-bottom:14px">' + table([[a, ''], ['Now', 'num'], ['1d', 'num'], ['7d', 'num'], ['Trailing-year rank', 'num'], ['30 days', ''], ['Reads as', 'wrap']], D.assets[a].map((r) => [
-    esc(r.label || derivLabel(r.name)) + '<div class="mute" style="font-size:12px">' + esc(r.unit) + (r.unit === '% / 8h' && isNum(r.value) ? ', ' + fmt.num(fundingAnn(r.value), 1) + '% ann.' : '') + (r.as_of && r.as_of !== D.as_of ? ', last ' + esc(r.as_of) : '') + '</div>',
+    esc(r.label || derivLabel(r.name)) + '<div class="mute" style="font-size:12px">' + [esc(r.unit || ''), r.unit === '% / 8h' && isNum(r.value) ? fmt.num(fundingAnn(r.value), 1) + '% ann.' : '', staleTag(r.as_of, D.as_of, r.key || r.name)].filter(Boolean).join(', ') + '</div>',
     fmtUnit(r, r.value), '<span class="' + cls(r.chg_1d) + '">' + fmtUnit(r, r.chg_1d, true) + '</span>', '<span class="' + cls(r.chg_7d) + '">' + fmtUnit(r, r.chg_7d, true) + '</span>', pctBar(r.pct_1y), spark(r.spark, css('--text-2')), esc(r.note || DERIV_NOTE[r.name] || '')])) + '</div>').join('') + '<p class="hint">' + esc(D.note || 'Readings, not signals.') + (D.computed_in_page ? ' Computed in the browser from the daily series.' : '') + '</p>';
   stamp('age-deriv', D.as_of, 'close');
 }
@@ -1267,7 +1371,10 @@ function renderDerivCharts(d) {
   ].filter(([, ser]) => ser.some(([k]) => S[k] && S[k].some(isNum)));
   if (!defs.length || !LC) { if (!LC) noCharts($('#sec-deriv-charts')); else markEmpty('sec-deriv-charts', 'derivatives', 'derivatives history'); return; }
   const grid = $('#deriv-charts');
-  grid.innerHTML = defs.map(([t, ser], i) => '<div class="pane mid"><div class="ptitle"><b>' + esc(t) + '</b><span class="legend">' + ser.map(([, l, c]) => '<span><i style="background:var(' + c + ')"></i>' + esc(l) + '</span>').join('') + '</span></div><div class="chart" id="dc-' + i + '"></div></div>').join('');
+  // a line that stops before the panel's last close says where in its legend entry, with the reason once it is more than 2 days behind
+  const panelEnd = d.panel_end || dates[dates.length - 1];
+  const legendTo = (k) => { const ld = seriesEnd(S[k]); if (!ld || !panelEnd || ld >= panelEnd) return ''; const far = daysBetween(ld, panelEnd) > 2; return ' <span class="' + (far ? 'wtxt' : 'mute') + '">to ' + esc(shortDate(ld)) + (far ? ', ' + esc(staleNote(k)) : '') + '</span>'; };
+  grid.innerHTML = defs.map(([t, ser], i) => '<div class="pane mid"><div class="ptitle"><b>' + esc(t) + '</b><span class="legend">' + ser.map(([k, l, c]) => '<span><i style="background:var(' + c + ')"></i>' + esc(l) + legendTo(k) + '</span>').join('') + '</span></div><div class="chart" id="dc-' + i + '"></div></div>').join('');
   const charts = defs.map(([, ser, f], i) => {
     const c = newChart('dc-' + i);
     ser.forEach(([k, , col, tf], j) => { const s = c.addLineSeries({ color: css(col), lineWidth: j ? 1 : 1.5, priceLineVisible: false, priceFormat: { type: 'custom', formatter: f } }); const vals = tf ? S[k].map((v) => isNum(v) ? tf(v) : null) : S[k]; s.setData(toSeries(dates, vals)); });
@@ -1350,6 +1457,7 @@ function renderQueue(d) {
 function renderSweep(d) {
   const W = d.sweep;
   if (!W) { markEmpty('sec-sweep', 'research', 'signal sweep'); return; }
+  $('#sweep-lead').innerHTML = '<b>Sweep ' + esc(sweepNote(W.as_of)) + '.</b> What the automated search covered and what happened when leaders were confirmed out of sample. Train scores are not evidence; the confirmation column is.';
   const conf = W.confirmations || [], lb = W.leaderboard || [];
   const tile = (k, v, n) => '<div><div class="k">' + esc(k) + '</div><div class="v">' + v + '</div><div class="n">' + esc(n || '') + '</div></div>';
   const uniqT = new Set(conf.map((c) => c.validation_t)).size;
@@ -1364,7 +1472,7 @@ function renderSweep(d) {
   if (dupe) warn.push(dupe + ' of ' + lb.length + ' leaders are rel_/ret_ twins with identical scores; subtracting BTC cancels in a same-day cross-section, so they are one cell counted twice.');
   $('#sw-lead-box').innerHTML = (warn.length ? '<div class="empty" style="border-color:var(--warn);color:var(--text);margin-bottom:10px">' + warn.map(esc).join('<br>') + '</div>' : '') + (lb.length ? table([['Rule', 'wrap'], ['Target', ''], ['Train t', 'num'], ['n', 'num'], ['Status', '']], lb.map((r) => [esc(r.rule || r.cell_id) + '<div class="mute" style="font-size:12px">' + esc(r.family) + ', ' + esc(r.universe) + '</div>', esc(r.target), fmt.num(r.train_score, 2), fmt.int(r.train_n), '<span class="status">' + esc(r.status || 'unconfirmed') + '</span>']), { tall: true }) : '<div class="empty">No leaderboard yet.</div>');
   $('#sw-conf-box').innerHTML = conf.length ? table([['Cell', 'wrap'], ['Val. t', 'num'], ['Bar', 'num'], ['n', 'num'], ['Verdict', '']], [...conf].reverse().map((c) => [esc(c.cell_id) + '<div class="mute" style="font-size:12px">' + esc(c.date) + '</div>', fmt.num(c.validation_t, 2), fmt.num(c.bar, 2), fmt.int(c.n), '<span class="status ' + esc(c.verdict) + '">' + esc(c.verdict) + '</span>']), { tall: true }) : '<div class="empty">No confirmations yet.</div>';
-  stamp('age-sweep', W.as_of);
+  stampRetired('age-sweep', W.as_of, 'stopped, to');
 }
 function renderFactors(d) {
   const f = d.factors || [];
@@ -1375,6 +1483,8 @@ function renderFactors(d) {
     '<span class="' + cls(x.oos_btc) + '">' + fmt.pct(x.oos_btc, 2) + '</span>', '<span class="' + cls(x.oos_alt) + '">' + fmt.pct(x.oos_alt, 2) + '</span>', esc(x.n ?? '–'),
     '<span class="status ' + esc(x.status) + '">' + esc(x.status) + '</span>'])) +
     '<p class="hint">The out-of-sample columns come from ' + esc((f[0] && f[0].source) || 'one results file') + ' and rest on about ' + esc((f[0] && f[0].n) || '25') + ' independent 10-day windows each. The rolling fit currently gives ' + f.filter((x) => x.status === 'active' && isNum(x.learned) && x.learned < 0).length + ' of ' + f.filter((x) => x.status === 'active').length + ' active factors a negative weight.</p>';
+  // the Now column is the last day the heat score was computed
+  stamp('age-factors', heatThrough(d), 'scored through');
 }
 function renderLedger(d) {
   const rows = (d.ledger && d.ledger.rows) || [];
@@ -1407,13 +1517,18 @@ function renderHeatStats(d) {
   if (!H || !H.rows || !H.rows.length) { markEmpty('sec-heatstats', 'research', 'forward returns by heat zone'); return; }
   const periods = [...new Set(H.rows.map((r) => r.period))], horizons = [...new Set(H.rows.map((r) => r.horizon))];
   const cols = [['Zone', '']]; periods.forEach((p) => horizons.forEach((h) => cols.push([p + ', ' + h, 'num'])));
-  $('#hs-box').innerHTML = table(cols, ['hot', 'mid', 'cold'].map((z) => [z + (z === H.current_zone ? ' <span class="chip">now</span>' : ''), ...periods.flatMap((p) => horizons.map((h) => { const r = H.rows.find((x) => x.zone === z && x.horizon === h && x.period === p); return r ? '<span class="' + cls(r.mean) + '">' + fmt.pct(r.mean, 1) + '</span><div class="mute" style="font-size:11px">n=' + esc(r.n ?? '–') + '</div>' : '–'; }))]));
+  // build_heat_stats.py computes its own heat from the panel, so its 'now' can be a later day than the Overview heat score
+  const thru = heatThrough(d), hsDay = H.as_of ? String(H.as_of).slice(0, 10) : null;
+  $('#hs-box').innerHTML = table(cols, ['hot', 'mid', 'cold'].map((z) => [z + (z === H.current_zone ? ' <span class="chip">now' + (hsDay ? ', ' + esc(shortDate(hsDay)) : '') + '</span>' : ''), ...periods.flatMap((p) => horizons.map((h) => { const r = H.rows.find((x) => x.zone === z && x.horizon === h && x.period === p); return r ? '<span class="' + cls(r.mean) + '">' + fmt.pct(r.mean, 1) + '</span><div class="mute" style="font-size:11px">n=' + esc(r.n ?? '–') + '</div>' : '–'; }))])) +
+    (H.current_zone && hsDay && thru && thru < hsDay ? '<p class="hint">"now" is the zone on ' + esc(hsDay) + ' from the heat this table computes from the panel itself; the Overview heat score is scored through ' + esc(thru) + '.</p>' : '');
+  stamp('age-heatstats', H.as_of, 'close');
 }
 function renderCandidates(d) {
   const C = d.candidates;
   if (!C || !C.cells || !C.cells.length) { markEmpty('sec-candidates', 'research', 'candidate cells'); return; }
+  $('#cand-lead').innerHTML = '<b>From the sweep, ' + esc(sweepNote(C.as_of)) + '.</b> Built once' + (d.meta && d.meta.as_of && d.meta.as_of.candidates ? ' on ' + esc(String(d.meta.as_of.candidates).slice(0, 10)) : '') + ' on the Laevitas panel; not refreshed.';
   $('#cand-box').innerHTML = C.cells.map((c) => '<div class="card" style="margin-bottom:8px"><div><b>' + esc(c.rule || c.cell_id) + '</b> <span class="mute">' + esc(c.family || '') + ', ' + esc(c.horizon || '') + '</span></div><div class="hint">train t ' + fmt.num(c.train_t, 1) + ', n ' + esc(c.train_n ?? '–') + ' · ' + esc(c.status || 'unconfirmed') + '</div>' + (c.names && c.names.length ? '<div class="chips">' + c.names.slice(0, 15).map((n) => '<span class="chip">' + esc(n.symbol) + '</span>').join('') + '</div>' : '') + '</div>').join('');
-  stamp('age-candidates', C.as_of);
+  stampRetired('age-candidates', C.as_of, 'stopped, to');
 }
 function renderLibrary(d) {
   const rows = d.setup_library || [];
@@ -1422,11 +1537,28 @@ function renderLibrary(d) {
 }
 
 /* ---------- OPS ---------- */
+/* Keys kept on purpose after their producer stopped, or fixed results: once older than 72 hours they show grey with the reason
+   instead of an age alarm. A key that is written again shows its age as usual. */
+const RETIRED_KEYS = {
+  sweep: ['retired', 'sweep ' + SWEEP_STOP],
+  candidates: ['retired', 'built from the stopped sweep'],
+  pair_inputs: ['retired', 'frozen Laevitas panel; the pair calculator uses the daily file'],
+  pairs_board: ['retired', 'frozen Laevitas panel'],
+  extremes: ['not refreshed', 'built once on the frozen Laevitas panel'],
+  q1: ['fixed result', 'scored once; nothing to refresh'],
+  book: ['retired', 'paper book withdrawn 2026-11-25'],
+  cycle: ['not read', 'the 60-day chips are computed in the page from the closes'],
+};
 function renderFreshness(d) {
   const meta = (d.meta && d.meta.as_of) || {};
-  const keys = [['Daily panel (prices, heat, series)', d.panel_end], ['File built', d.generated_at], ['Hourly check', d.meta && d.meta.touched_at], ['Internals', d.internals && d.internals.as_of], ['Cycle', d.cycle && d.cycle.as_of], ['Universe ranking', d.universe_rank && d.universe_rank.as_of], ['Sweep', d.sweep && d.sweep.as_of], ['Paper book', d.book && d.book.as_of], ['Derivatives', d.derivatives && d.derivatives.as_of], ['Relative strength board (live)', d.relative_strength && d.relative_strength.as_of], ['Live feed', d.live && d.live.as_of]];
-  for (const k of Object.keys(meta)) if (!['series', 'regime', 'forecast'].includes(k)) keys.push(['meta: ' + k, meta[k]]);
-  const rows = keys.filter(([, v]) => v).map(([k, v]) => { const h = ageHours(v); return [esc(k), esc(String(v).replace('T', ' ').replace('Z', '')), '<span class="age ' + ageClass(h) + '">' + ageLabel(v) + '</span>']; });
+  // the panel row no longer claims heat: heat has its own row, from the last day it was scored
+  const keys = [['Daily panel (prices, series)', d.panel_end], ['Heat scored through', heatThrough(d)], ['File built', d.generated_at], ['Internals', d.internals && d.internals.as_of], ['Universe ranking', d.universe_rank && d.universe_rank.as_of], ['Sweep', d.sweep && d.sweep.as_of, 'sweep'], ['Paper book', d.book && d.book.as_of, 'book'], ['Derivatives', d.derivatives && d.derivatives.as_of], ['Relative strength board (live)', d.relative_strength && d.relative_strength.as_of], ['Live feed', d.live && d.live.as_of]];
+  for (const k of Object.keys(meta)) if (!['series', 'regime', 'forecast'].includes(k)) keys.push(['meta: ' + k, meta[k], k]);
+  const rows = keys.filter(([, v]) => v).map(([k, v, id]) => {
+    const h = ageHours(v), ret = id && RETIRED_KEYS[id] && (h == null || h > 72) ? RETIRED_KEYS[id] : null;
+    return [esc(k) + (ret ? '<div class="mute" style="font-size:12px;white-space:normal">' + esc(ret[1]) + '</div>' : ''), esc(String(v).replace('T', ' ').replace('Z', '')),
+      ret ? '<span class="age">' + esc(ret[0]) + ' · ' + ageLabel(v) + '</span>' : '<span class="age ' + ageClass(h) + '">' + ageLabel(v) + '</span>'];
+  });
   $('#fresh-box').innerHTML = table([['Panel', ''], ['As of', ''], ['Age', '']], rows);
 }
 function renderHealth(d) {
@@ -1441,7 +1573,7 @@ function renderHealth(d) {
 }
 function renderJobs(d) {
   const rows = d.jobs || [];
-  $('#jobs-box').innerHTML = rows.length ? table([['Job', ''], ['Last run', ''], ['Status', ''], ['Detail', 'wrap']], rows.map((j) => [esc(j.name), esc(String(j.last_run || j.written_utc || '–').replace('T', ' ').replace('Z', '')), '<span class="status ' + (/ok/i.test(j.status) ? 'ok' : 'stale') + '">' + esc(j.status || '?') + '</span>', '<span class="mono">' + esc(j.line || Object.entries(j).filter(([k]) => !['name', 'status', 'written_utc', 'last_run'].includes(k)).map(([k, v]) => k + '=' + (typeof v === 'number' ? +v.toFixed(4) : v)).join(' ')) + '</span>'])) : '<div class="empty">No job status lines yet.</div>';
+  $('#jobs-box').innerHTML = rows.length ? table([['Job', ''], ['Last run', ''], ['Status', ''], ['Detail', 'wrap']], rows.map((j) => [esc(j.name), esc(String(j.last_run || j.written_utc || '–').replace('T', ' ').replace('Z', '')), '<span class="status ' + (/ok/i.test(j.status) ? 'ok' : /lag/i.test(j.status) ? 'lag' : 'stale') + '">' + esc(j.status || '?') + '</span>', '<span class="mono">' + esc(j.line || Object.entries(j).filter(([k]) => !['name', 'status', 'written_utc', 'last_run'].includes(k)).map(([k, v]) => k + '=' + (typeof v === 'number' ? +v.toFixed(4) : v)).join(' ')) + '</span>'])) : '<div class="empty">No job status lines yet.</div>';
 }
 function renderLiveBox(d) {
   const L = d.live; if (!L) { $('#live-box').innerHTML = '<div class="empty">live.json not loaded.</div>'; return; }
@@ -1465,7 +1597,7 @@ const divSeries = (a, b) => (!a || !b) ? null : a.map((x, i) => isNum(x) && isNu
 const STATE_DEF = [
   ['funding', 'Perp funding', 'Funding', (a) => SER.S[a + '_funding'], (v) => fmt.num(v * 100, 2) + ' bps / 8h', 'Binance perp, per funding interval'],
   ['oi_usd', 'Open interest, USD', 'OI, USD', (a) => SER.S['oi_' + a.toUpperCase()], (v) => '$' + fmt.big(v), 'notional, so it rises with price'],
-  ['oi_coins', 'Open interest, coins', 'OI, coins', (a) => divSeries(SER.S['oi_' + a.toUpperCase()], SER.S[a]), (v, a) => fmt.int(v) + ' ' + a.toUpperCase(), 'USD open interest over price'],
+  ['oi_coins', 'Open interest in coins', 'OI, coins', (a) => divSeries(SER.S['oi_' + a.toUpperCase()], SER.S[a]), (v, a) => fmt.int(v) + ' ' + a.toUpperCase(), 'USD open interest over price'],
   ['basis', 'Futures basis', 'Basis', (a) => SER.S['basis_' + a], (v) => fmt.num(v, 1) + '% ann.', 'futures over spot, annualized'],
   ['lsr', 'Long/short ratio', 'Long/short', (a) => SER.S['lsr_' + a.toUpperCase()], (v) => fmt.num(v, 2), 'accounts long over accounts short'],
   ['dvol', 'DVOL', 'DVOL', (a) => SER.S['dvol_' + a], (v) => fmt.num(v, 1), 'Deribit implied volatility index'],
@@ -1529,9 +1661,13 @@ function stateSeries(a, key) {
 function stateNow(a, key) {
   const s = stateSeries(a, key); if (!s) return null;
   const i = lastIdx(s.arr); const qn = s.q[i]; if (!qn) return null;
-  let days = 1; for (let k = i - 1; k >= 0 && days < 400; k--) { if (s.q[k] !== qn) break; days++; }
-  return { i, value: s.arr[i], pct: s.pct[i], q: qn, days, date: SER.dates[i] };
+  let days = 1, k = i - 1; for (; k >= 0 && days < 400; k--) { if (s.q[k] !== qn) break; days++; }
+  // the count stops at 400: capped when the run goes on past it
+  return { i, value: s.arr[i], pct: s.pct[i], q: qn, days, capped: days >= 400 && k >= 0 && s.q[k] === qn, date: SER.dates[i] };
 }
+const daysTxt = (st) => st.capped ? '400+ days' : st.days + (st.days === 1 ? ' day' : ' days');
+/* A reading whose last value is the panel's last day. An older one is listed as stale, not counted as today's. */
+const isCurrent = (st) => !!st && (!DATA || !DATA.panel_end || st.date === DATA.panel_end);
 /* Days that were followed by a 10% close-to-close drop within 30 days: true / false / null (not enough future). */
 function fwdDrop(a, W = 30, thr = -0.10) {
   const c = (STATE_CACHE[a] = STATE_CACHE[a] || {}); if (c._drop) return c._drop;
@@ -1571,7 +1707,8 @@ const AGREE_LBL = { consistent: 'same direction in 3 of 3 periods', 'consistent-
 const agreeChip = (s) => '<span class="agree ' + esc(s || 'insufficient') + '" title="' + esc(AGREE_TXT[s] || '') + '">' + esc(AGREE_LBL[s] || 'n/a') + '</span>';
 const pc = (x, d = 1) => isNum(x) ? '<span class="' + cls(x) + '">' + fmt.pct(x * 100, d) + '</span>' : '–';
 const shareTxt = (x) => isNum(x) ? Math.round(x * 100) + '%' : '–';
-const periodSpan = (p) => { const r = (BR.periods || {})[p] || []; return (r[0] || '2019') + ' to ' + (r[1] || 'now'); };
+// an open-ended period ends where the table's daily data does, not 'now'
+const periodSpan = (p) => { const r = (BR.periods || {})[p] || []; return (r[0] || '2019') + ' to ' + (r[1] || ((BR.generated_from || {}).daily || [])[1] || 'the end of the table'); };
 function readingTable(a, key) { if (key === 'alt_froth') return BR.composites && BR.composites.alt_froth ? BR.composites.alt_froth[a] : null; return ((BR.readings || {})[a] || {})[key]; }
 
 /* ----- canvas helpers ----- */
@@ -1601,9 +1738,12 @@ function drawGlance() {
     const st = stateNow(a, key); const E = readingTable(a, key); const S = st && E ? E.states[st.q] : null; const P = S && S.pooled; const r30 = P && P.ret30, m = P && P.mdd30;
     if (kind === 'composite') {
       const SO = E && E.states ? E.states.on : null, PO = SO && SO.pooled; const r30o = PO && PO.ret30, mo = PO && PO.mdd30, alt30 = PO && PO.altrel30; const runs = E && E.runs || {};
+      // last 'on' day from the page's own series, which runs to the panel's end; the table's last_on stops where the table does
+      let lastOn = '';
+      if (st && st.q === 'off') { const fq = (stateSeries(a, key) || {}).q || []; let k = fq.length - 1; while (k >= 0 && fq[k] !== 'on') k--; const k0 = fq.findIndex((x) => x != null); lastOn = k >= 0 ? ' · last on ' + esc(SER.dates[k]) : k0 >= 0 ? ' · not on since ' + esc(SER.dates[k0]) : ''; }
       html += '<button type="button" class="tile' + (STATE_SEL === key ? ' sel' : '') + '" data-key="' + key + '" title="' + esc(note) + '">' +
         '<div class="t-head"><span class="t-name">' + esc(label) + '</span><span class="t-val">' + (st ? '<span class="chip ' + (st.q === 'on' ? 'hot' : '') + '">' + st.q + '</span>' : '–') + '</span></div>' +
-        '<div class="t-state">' + esc(note) + (st ? ' · ' + st.q + ' for ' + st.days + (st.days === 1 ? ' day' : ' days') + (E && E.last_on && st.q === 'off' ? ' · last on ' + esc(E.last_on) : '') : '') + '</div>' +
+        '<div class="t-state">' + esc(note) + (st ? ' · ' + st.q + ' for ' + daysTxt(st) + lastOn + (!isCurrent(st) ? ' · as of ' + esc(st.date) : '') : '') + '</div>' +
         '<div class="t-next">' + (r30o ? 'after days when it was on, 30d later: ' + a.toUpperCase() + ' mean ' + pc(r30o.mean) + ' <span class="mute">vs ' + pc(r30o.mean - r30o.excess) + ' on all days</span>' + (alt30 ? '<br>alts vs BTC: ' + pc(alt30.mean) + ' <span class="mute">vs ' + pc(alt30.mean - alt30.excess) + '</span>' : '') + '<br>fell 10%+ within 30d: ' + shareTxt(mo && mo.p_le_10) + ' of the time <span class="mute">(' + shareTxt(mo && mo.base_p_le_10) + ' over the same span)</span>' : '<span class="mute">no history</span>') + '</div>' +
         '<div class="t-chips">' + (SO ? agreeChip(SO.agreement_ret30) : '') + (r30o ? '<span class="chip" title="separate on-stretches more than 30 days apart since ' + esc(E.source_start || '') + '">' + fmt.int(r30o.n_ind) + ' past stretches</span>' : '') + (isNum(runs.median_days) ? '<span class="chip" title="' + fmt.int(runs.n_runs) + ' on-runs; typical length and the 1-in-10 longest">runs ' + fmt.int(runs.median_days) + 'd typical, ' + fmt.int(runs.p90_days) + 'd+ 1 in 10</span>' : '') + (E && E.caveat ? '<span class="chip warn" title="' + esc(E.caveat) + '">caveat</span>' : '') + '</div></button>';
       continue;
@@ -1612,15 +1752,16 @@ function drawGlance() {
     html += '<button type="button" class="tile' + (STATE_SEL === key ? ' sel' : '') + '" data-key="' + key + '" title="' + esc(note) + '">' +
       '<div class="t-head"><span class="t-name">' + esc(label) + '</span><span class="t-val">' + (st ? fmtv(st.value, a) : '–') + '</span></div>' +
       '<div class="fifths">' + segs + '</div>' +
-      '<div class="t-state">' + (st ? '<b>' + st.q + ' fifth</b> · ' + st.days + (st.days === 1 ? ' day' : ' days') + ' there · higher than ' + Math.round(st.pct * 100) + '% of the past year' + (st.date && DATA && DATA.panel_end && st.date !== DATA.panel_end ? ' · as of ' + esc(st.date) : '') : '<span class="mute">no series in data.json</span>') + '</div>' +
+      '<div class="t-state">' + (st ? '<b>' + st.q + ' fifth</b> · ' + daysTxt(st) + ' there · higher than ' + Math.round(st.pct * 100) + '% of the past year' + (st.date && DATA && DATA.panel_end && st.date !== DATA.panel_end ? ' · ' + (daysBetween(st.date, DATA.panel_end) > 2 ? '<span class="wtxt">as of ' + esc(st.date) + ', ' + esc(staleNote(key)) + '</span>' : 'as of ' + esc(st.date)) : '') : '<span class="mute">no series in data.json</span>') + '</div>' +
       '<div class="t-next">' + (r30 ? 'after such days, 30d later: mean ' + pc(r30.mean) + ' <span class="mute">vs ' + pc(r30.mean - r30.excess) + ' on all days</span><br>fell 10%+ within 30d: ' + shareTxt(m && m.p_le_10) + ' of the time <span class="mute">(' + shareTxt(m && m.base_p_le_10) + ' over the same span)</span>' : '<span class="mute">no history for this state</span>') + '</div>' +
       '<div class="t-chips">' + (S ? agreeChip(S.agreement_ret30) : '') + (r30 ? '<span class="chip" title="separate stretches of such days, more than 30 days apart, since ' + esc(E.source_start || '') + '">' + fmt.int(r30.n_ind) + ' past stretches</span>' : '') + (E && E.caveat ? '<span class="chip warn" title="' + esc(E.caveat) + '">caveat</span>' : '') + '</div></button>';
   }
-  const tops = [], bots = [];
+  const tops = [], bots = [], stale = [];
   let froth = null;
-  for (const [key, label] of STATE_DEF) { if (key === 'price') continue; const st = stateNow(a, key); if (key === 'alt_froth') { froth = st && st.q; continue; } if (st && st.q === 'top') tops.push(label.toLowerCase()); if (st && st.q === 'bottom') bots.push(label.toLowerCase()); }
+  // only readings whose last value is the panel's last day count as today's; older ones are listed with their date
+  for (const [key, label] of STATE_DEF) { if (key === 'price') continue; const st = stateNow(a, key); if (st && !isCurrent(st)) { stale.push(label.toLowerCase() + ' (' + st.date + ')'); continue; } if (key === 'alt_froth') { froth = st && st.q; continue; } if (st && st.q === 'top') tops.push(label.toLowerCase()); if (st && st.q === 'bottom') bots.push(label.toLowerCase()); }
   const px = SER.S[a] || [], li = lastIdx(px); let hi30 = -Infinity; for (let k = Math.max(0, li - 30); k <= li; k++) if (isNum(px[k]) && px[k] > hi30) hi30 = px[k];
-  const summary = '<div class="foot" style="margin:0 0 10px;display:block;border-top:0;padding-top:0"><b style="color:var(--text)">Today</b>: ' + (tops.length ? tops.length + ' in the top fifth (' + esc(tops.join(', ')) + ')' : 'nothing in the top fifth') + ' · ' + (bots.length ? bots.length + ' in the bottom fifth (' + esc(bots.join(', ')) + ')' : 'nothing in the bottom fifth') + (isNum(hi30) && isNum(px[li]) ? ' · ' + a.toUpperCase() + ' is ' + fmt.pct((px[li] / hi30 - 1) * 100, 1) + ' from its 30-day high' : '') + (froth ? ' · alt froth <b style="color:var(--text)">' + esc(froth) + '</b>' : '') + '</div>';
+  const summary = '<div class="foot" style="margin:0 0 10px;display:block;border-top:0;padding-top:0"><b style="color:var(--text)">Today</b>: ' + (tops.length ? tops.length + ' in the top fifth (' + esc(tops.join('; ')) + ')' : 'nothing in the top fifth') + ' · ' + (bots.length ? bots.length + ' in the bottom fifth (' + esc(bots.join('; ')) + ')' : 'nothing in the bottom fifth') + (isNum(hi30) && isNum(px[li]) ? ' · ' + a.toUpperCase() + ' is ' + fmt.pct((px[li] / hi30 - 1) * 100, 1) + ' from its 30-day high' : '') + (froth ? ' · alt froth <b style="color:var(--text)">' + esc(froth) + '</b>' : '') + (stale.length ? ' · <span class="wtxt">stale: ' + esc(stale.join('; ')) + '</span>' : '') + '</div>';
   box.innerHTML = summary + '<div class="glance">' + html + '</div>';
   $$('.tile', box).forEach((b) => b.addEventListener('click', () => {
     STATE_SEL = b.dataset.key; $$('.tile', box).forEach((t) => t.classList.toggle('sel', t.dataset.key === STATE_SEL));
@@ -1689,11 +1830,15 @@ function drawRegime() {
   const c = $('#regime-canvas'); if (!c) return;
   const a = STATE_ASSET, px = SER.S[a] || []; if (!px.length) return;
   const narrow = (c.parentElement.clientWidth || 600) < 560;
-  const rows = STATE_DEF.map((d) => ({ key: d[0], label: narrow ? d[2] : d[1], s: stateSeries(a, d[0]) }));
   const end = lastIdx(px); const start = REGIME_DAYS ? Math.max(0, end - REGIME_DAYS + 1) : 0;
-  const L = narrow ? 78 : 118, R = 10, T = 8, PH = narrow ? 90 : 110, RH = 15, GAP = 8, B = 24;
+  // a strip that stops before the price does says where in its label
+  const rows = STATE_DEF.map((d) => { const s = stateSeries(a, d[0]), li = s ? lastIdx(s.arr) : -1; return { key: d[0], label: (narrow ? d[2] : d[1]) + (li >= 0 && li < end ? ' (to ' + shortDate(SER.dates[li]) + ')' : ''), s }; });
+  let L = narrow ? 78 : 118; const R = 10, T = 8, PH = narrow ? 90 : 110, RH = 15, GAP = 8, B = 24;
   const H = T + PH + GAP + (rows.length + 1) * RH + B;
   const { ctx, w, h } = canvasSetup(c, H);
+  ctx.font = '11px ' + css('--font');
+  // the label column grows to fit the longest label, up to 45% of the width
+  L = Math.round(Math.min(w * 0.45, Math.max(L, 8 + Math.max(...rows.map((r) => ctx.measureText(r.label).width)))));
   const W = w - L - R, span = Math.max(1, end - start), x = (i) => L + (i - start) / span * W, bw = Math.max(1, W / (span + 1));
   ctx.clearRect(0, 0, w, h); ctx.font = '11px ' + css('--font');
   const logs = []; for (let i = start; i <= end; i++) if (isNum(px[i])) logs.push(Math.log(px[i]));
@@ -1749,27 +1894,29 @@ function regimeHover(ev) {
 /* ----- crowding cards ----- */
 function drawCrowding() {
   const box = $('#crowd-box'), a = STATE_ASSET; const R = (BR.readings || {})[a] || {};
-  const active = [];
-  for (const [key, label] of STATE_DEF) { if (key === 'price' || key === 'alt_froth') continue; const st = stateNow(a, key); if (st && (st.q === 'top' || st.q === 'bottom') && R[key]) active.push({ label, st, E: R[key] }); }
+  const active = [], stale = [];
+  // a reading that ends before the panel's last day is not 'now': it is listed below the card with its date instead
+  for (const [key, label] of STATE_DEF) { if (key === 'price' || key === 'alt_froth') continue; const st = stateNow(a, key); if (!st || (st.q !== 'top' && st.q !== 'bottom') || !R[key]) continue; if (isCurrent(st)) active.push({ label, st, E: R[key] }); else stale.push(label.toLowerCase() + ' (' + st.q + ' fifth on ' + st.date + ')'); }
   let html = '<div class="card"><h3>Extreme readings now <span class="mute">top or bottom fifth of their own year</span></h3>';
   if (!active.length) html += '<div class="empty">Nothing is in its top or bottom fifth today.</div>';
   for (const x of active) {
     const runs = x.E.top_quintile_runs || {}, per = x.E.persistence || {};
     const still = x.st.q === 'top' ? per.top_still_top_after_14d : per.bottom_still_bottom_after_14d;
-    html += '<div class="row"><span class="l">' + esc(x.label) + ' <span class="chip ' + (x.st.q === 'top' ? 'hot' : 'cold') + '">' + x.st.q + '</span></span><span style="text-align:right">' + x.st.days + ' days' +
+    html += '<div class="row"><span class="l">' + esc(x.label) + ' <span class="chip ' + (x.st.q === 'top' ? 'hot' : 'cold') + '">' + x.st.q + '</span></span><span style="text-align:right">' + daysTxt(x.st) +
       (x.st.q === 'top' && isNum(runs.median_days) ? '<div class="mute small">past top runs: typically ' + fmt.int(runs.median_days) + ' days; 1 in 10 lasted ' + fmt.int(runs.p90_days) + '+ (' + fmt.int(runs.n_runs) + ' runs)</div>' : '') +
       (isNum(still) ? '<div class="mute small">still ' + x.st.q + ' two weeks later ' + shareTxt(still) + ' of the time</div>' : '') + '</span></div>';
   }
+  if (stale.length) html += '<div class="foot"><span class="wtxt">stale: ' + esc(stale.join('; ')) + '</span>. Not counted: the last reading is older than the panel’s last day.</div>';
   html += '</div>';
   let anyTop = false;
   for (const key of ['funding', 'oi_usd', 'basis', 'lsr']) {
-    const E = R[key]; if (!E || !E.top_quintile_duration) continue; const def = STATE_DEF.find((x) => x[0] === key); const stq = (stateNow(a, key) || {}).q; if (stq !== 'top') continue; anyTop = true;
+    const E = R[key]; if (!E || !E.top_quintile_duration) continue; const def = STATE_DEF.find((x) => x[0] === key); const stk = stateNow(a, key); if (!stk || stk.q !== 'top' || !isCurrent(stk)) continue; anyTop = true;
     const rows = Object.entries(E.top_quintile_duration).map(([b, v]) => {
       const all = v.pooled || {}, va = v.validation || {};
       if (!isNum(all.n_ind) || all.n_ind < 2) return [esc(b) + ' days', '<span class="mute">' + (isNum(all.n_ind) ? all.n_ind + ' episode' : 'none') + '</span>', '–', '–', '–', '–'];
       return [esc(b) + ' days', fmt.int(all.n_ind), pc(all.ret30_excess), isNum(all.p_le_10) ? shareTxt(all.p_le_10) : '–', pc(va.ret30_excess), isNum(va.p_le_10) ? shareTxt(va.p_le_10) + ' <span class="mute">(' + fmt.int(va.n_ind ?? 0) + ')</span>' : '–'];
     });
-    html += '<div class="card"><h3>' + esc(def[1]) + ' in its top fifth <span class="chip hot">now, day ' + fmt.int(stateNow(a, key).days) + '</span></h3><div class="foot" style="margin:0 0 6px">What followed past top-fifth stretches, by how many days they had already lasted.</div>' +
+    html += '<div class="card"><h3>' + esc(def[1]) + ' in its top fifth <span class="chip hot">now, day ' + (stk.capped ? '400+' : fmt.int(stk.days)) + '</span></h3><div class="foot" style="margin:0 0 6px">What followed past top-fifth stretches, by how many days they had already lasted.</div>' +
       table([['Days in state', ''], ['Episodes', 'num'], ['30d vs all, all data', 'num'], ['10% dd, all data', 'num'], ['30d vs all, 2024-25', 'num'], ['10% dd, 2024-25', 'num']], rows) +
       '<div class="foot">Consecutive days in the top fifth, outcome over the following 30 days. Rows with a handful of episodes describe a handful of episodes.</div></div>';
   }
@@ -1818,7 +1965,8 @@ function tdBaseLines(tf, a) {
     const per = ['train', 'validation', 'test'].map((p) => s['h10_' + p] ? pc(s['h10_' + p].excess) + '<span class="mute">(' + fmt.int(s['h10_' + p].n_ind) + ')</span>' : '<span class="mute">–</span>').join(' / ');
     out += '<div class="row"><span class="l">after a ' + esc(TD_LABEL[f]) + ', 10 bars later</span><span>' + per + ' ' + agreeChip(s.agreement_h10) + '</span></div>';
   }
-  const spans = (tf === '1D' || tf === '3D') ? ['train', 'validation', 'test'].map(periodSpan).join(' / ') : '2024-11 to 2025-06 / 2025-07 to 2025-12 / 2026';
+  const hEnd = ((BR.generated_from || {}).hourly || [])[1];
+  const spans = (tf === '1D' || tf === '3D') ? ['train', 'validation', 'test'].map(periodSpan).join(' / ') : '2024-11 to 2025-06 / 2025-07 to 2025-12 / 2026' + (hEnd ? ' to ' + String(hEnd).slice(0, 10) : '');
   return out ? '<div class="foot" style="margin-top:6px">Return vs all bars in ' + esc(spans) + ' (episodes in brackets). The book says buys bounce and sells fade.</div>' + out : '';
 }
 function drawTD() {
@@ -1857,7 +2005,7 @@ function drawStateVisuals() {
 }
 function drawStateAll(d) {
   safe(drawGlance, d);
-  if (!STATE_SEL) { const ext = STATE_DEF.find((x) => { const st = stateNow(STATE_ASSET, x[0]); return st && (st.q === 'top' || st.q === 'bottom'); }); STATE_SEL = ext ? ext[0] : 'funding'; $$('.tile', $('#glance-box')).forEach((t) => t.classList.toggle('sel', t.dataset.key === STATE_SEL)); }
+  if (!STATE_SEL) { const ext = STATE_DEF.find((x) => { const st = stateNow(STATE_ASSET, x[0]); return st && isCurrent(st) && (st.q === 'top' || st.q === 'bottom'); }); STATE_SEL = ext ? ext[0] : 'funding'; $$('.tile', $('#glance-box')).forEach((t) => t.classList.toggle('sel', t.dataset.key === STATE_SEL)); }
   safe(() => drawFan(STATE_SEL)); safe(drawRegime, d); safe(drawCrowding, d); safe(drawTD, d); safe(drawEvidence, d);
 }
 function renderStateTab(d) {
@@ -1942,6 +2090,10 @@ loadData().then((d) => {
   showTab(location.hash.slice(1) || 'overview');
   if (!d.load_error) { pollLive(d); setInterval(() => pollLive(d), 60000); }
   else paintLive(false);
+  // a newer data.json is announced with a reload button (checkNew), also after a failed load
+  NEW_CHECKED = Date.now();
+  setInterval(() => { if (!document.hidden) checkNew(); }, 600000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - NEW_CHECKED > 60000) checkNew(); });
 });
 </script>
 </body>
