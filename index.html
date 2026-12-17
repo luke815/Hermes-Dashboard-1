@@ -1194,7 +1194,8 @@ function renderLsBoard(d) {
       (rows.length ? table([['Name', ''], ['30d vs BTC', 'num'], ['7d vs BTC', 'num'], ['Funding pctl', 'num'], ['Funding', 'num'], ['OI 30d', 'num']], rows.map((r) => [
         '<b>' + esc(r.symbol) + '</b>', pc1(r.rs30), pc1(r.rs7), isNum(r.fund_pct) ? Math.round(r.fund_pct * 100) + '%' : '–', isNum(r.fund_bps_day) ? fmt.num(r.fund_bps_day, 1) + ' bps/day' : isNum(r.fund_bps_8h) ? fmt.num(r.fund_bps_8h, 2) + ' bps/8h' : '–', pc1(r.oi_chg30)])) : '<div class="empty">' + esc(hint) + '</div>') + '</div>';
     const ex = B.excluded || {};
-    lists.innerHTML = side('Longs as ranked today', B.longs || [], 'Every name in the top decile is crowded (funding percentile at or above 0.8).') + side('Shorts as ranked today', B.shorts || [], 'Every name in the bottom decile is already washed out (funding percentile at or below 0.2).');
+    const ranked = /^\d{4}-\d{2}-\d{2}/.test(String(B.as_of || '')) ? ' as ranked at the ' + esc(shortDate(String(B.as_of))) + ' close' : ' as last ranked';  // the board's own day, never "today"
+    lists.innerHTML = side('Longs' + ranked, B.longs || [], 'Every name in the top decile is crowded (funding percentile at or above 0.8).') + side('Shorts' + ranked, B.shorts || [], 'Every name in the bottom decile is already washed out (funding percentile at or below 0.2).');
     const H = B.history || {}, P = H.periods || {}, L = B.ledger || {};
     const LBL = { train: (H.first_week ? String(H.first_week).slice(0, 7) : 'start') + ' to 2024-06', validation: '2024-07 to 2025-12', test: '2026' + (H.last_week ? ' to ' + String(H.last_week) : '') };  // train starts where the history does; test ends where it does
     const per = ['train', 'validation', 'test'].map((k) => { const v = P[k] || {}; return [esc(LBL[k]), fmt.int(v.weeks), isNum(v.spread_mean) ? pc1(v.spread_mean * 100, 2) + ' <span class="mute">t ' + fmt.num(v.spread_t, 1) + '</span>' : '–', isNum(v.spread_hit) ? Math.round(v.spread_hit * 100) + '%' : '–', isNum(v.long_mean) ? pc1(v.long_mean * 100, 2) + ' <span class="mute">hit ' + Math.round(v.long_hit * 100) + '%</span>' : '–', isNum(v.short_mean) ? pc1(v.short_mean * 100, 2) + ' <span class="mute">hit ' + Math.round(v.short_hit * 100) + '%</span>' : '–', isNum(v.universe_mean) ? pc1(v.universe_mean * 100, 2) : '–', isNum(v.short_vs_universe) ? pc1(v.short_vs_universe * 100, 2) : '–']; });
@@ -2288,7 +2289,7 @@ const LSL = (() => {
       return '<p class="lsl-p lsl-fail"' + title + '><b>This rule failed its history test.</b> Its weekly long-minus-short spread was ' +
         per.map((p) => esc(p.name) + ' ' + fmt.pct(rnd(p.spread_pct_week, 2), 2)).join(', ') + ' a week (t ' + per.map((p) => fmt.num(p.t, 2)).join(', ') + ')' + luck + '.</p>';
     }
-    return '<p class="lsl-p lsl-fail"' + title + '><b>This rule failed its history test</b> (pre-registered in research/outside/ALT_LS_PREREG.md). Its record is at the foot of this card.</p>';
+    return '<p class="lsl-p lsl-fail"' + title + '><b>This rule failed its history test</b> (pre-registered in research/outside/ALT_LS_PREREG.md). Its record is at the foot of the board, below the lists.</p>';
   }
   function fundLine(K) {
     const F = obj(K.funding), A = obj(F.at_build), Bd = obj(K.board), n = F.names;
@@ -2335,12 +2336,15 @@ const LSL = (() => {
     }
     const W = obj(K.week), P = K.prices && typeof K.prices === 'object' ? K.prices : null, S = obj(K.sides), L = obj(S.long), Sh = obj(S.short), B = obj(K.btc);
     const ph = P && ms(P.as_of) != null ? hrs(P.as_of) : null, kh = hrs(K.generated_at), age = ph != null ? ph : kh, isOld = age != null && age > OLD_H;
-    const pill = ph != null ? '<span class="age ' + (isOld ? 'red' : 'fresh') + '" title="Binance marks as of ' + esc(P.as_of) + '">prices ' + esc(at(P.as_of)) + ' · ' + esc(old(ph)) + ' old</span>' : '';
+    // the key's own flag: the marks were already past max_age_min when the box wrote it, so the live feed had stopped (Telegram says STALE)
+    const feedStale = ph != null && P.stale === true;
+    const pill = ph != null ? '<span class="age ' + (isOld ? 'red' : feedStale ? 'amber' : 'fresh') + '" title="Binance marks as of ' + esc(P.as_of) + '">prices ' + esc(at(P.as_of)) + ' · ' + esc(old(ph)) + ' old</span>' : '';
     const src = '<p class="lsl-p mute">From ' + esc(from) + (kh == null ? '' : ', written ' + esc(at(K.generated_at)) + ' (' + esc(old(kh)) + ' ago)') + '. The box writes it every hour at :10; this page reads it again every 5 minutes.' +
       (rootNote ? (from === 'ls_live.json' ? ' The last read of it failed (' + esc(rootNote) + '); this is the copy read before.' : ' ls_live.json: ' + esc(rootNote) + '.') : '') + '</p>';
     const probs = words(K.problems).length ? '<p class="lsl-p mute">Noted by the job: ' + words(K.problems).map(esc).join('; ') + '.</p>' : '';
-    const tail = '<p class="lsl-p">' + fundLine(K) + '</p>' + (nextLine(K) ? '<p class="lsl-p">' + nextLine(K) + '</p>' : '') + label(K) + probs + src;
-    if (W.status !== 'open') return head(pill) + '<p class="lsl-p">' + (W.status === 'none' ? '<b>No basket is open now.</b> ' + esc(typeof W.why === 'string' ? W.why : 'The ledger has no week open at this time') + '.' : '<b>This reading has no week in it</b>, so the baskets cannot be shown.') + '</p>' + tail;
+    const tail = '<p class="lsl-p">' + fundLine(K) + '</p>' + (nextLine(K) ? '<p class="lsl-p">' + nextLine(K) + '</p>' : '') + probs + src;
+    // the rule's label sits under the title, beside the week's result, not below the tables
+    if (W.status !== 'open') return head(pill) + label(K) + '<p class="lsl-p">' + (W.status === 'none' ? '<b>No basket is open now.</b> ' + esc(typeof W.why === 'string' ? W.why : 'The ledger has no week open at this time') + '.' : '<b>This reading has no week in it</b>, so the baskets cannot be shown.') + '</p>' + tail;
 
     const exitAt = ms(W.exit_at), ended = exitAt != null && exitAt <= Date.now();
     let warn = '';
@@ -2350,12 +2354,14 @@ const LSL = (() => {
     const noPrices = !P || (typeof P.why === 'string' && !!P.why);
     const price = !P ? 'No live prices in this reading.' : noPrices ? 'No live prices: ' + esc(P.why) + '.' :
       ph == null ? 'This reading does not say when its prices are from.' : 'Prices are ' + esc(typeof P.kind === 'string' ? P.kind + 's' : 'live marks') + ' as of ' + esc(at(P.as_of)) + ', ' + esc(old(ph)) + ' ago.';
+    // marks stale at the build but not yet OLD_H old: said in amber, the numbers not dimmed (warn, when there is one, says more)
+    const stopped = feedStale && !warn ? "The box's live price feed had stopped: these marks were already " + (isNum(P.max_age_min) ? 'over ' + int(P.max_age_min) + ' min old' : 'stale') + ' when it wrote this reading, so the moves below are not current.' : '';
     const notPos = rows(W.not_positions).filter((r) => r.symbol);
     const tile = (k, v, n) => '<div><div class="k">' + k + '</div><div class="v">' + v + '</div><div class="n">' + n + '</div></div>';
     const since = 'since the ' + esc(wd(W.entry_date)) + ' close';
-    return head(pill) +
+    return head(pill) + label(K) +
       '<p class="lsl-p">Week of ' + esc(wd(W.week)) + ': entered at the ' + esc(wd(W.entry_date)) + ' close, held to the ' + esc(wd(W.exit_date)) + ' close. Equal weight, in percent since entry. ' + price + '</p>' +
-      (warn ? '<p class="lsl-p wtxt"><b>' + warn + '</b></p>' : '') +
+      (warn || stopped ? '<p class="lsl-p wtxt"><b>' + (warn || stopped) + '</b></p>' : '') +
       '<div class="lsl-body' + (warn ? ' lsl-dim' : '') + '"><div class="lsl-strip">' +
         tile('Spread, long minus short', made(K.spread_pct, 2), isNum(K.spread_pct) ? since : 'needs a priced name on each side') +
         tile('Long side', made(L.avg_result_pct, 2), int(L.priced) + ' of ' + int(L.names) + ' priced') +
@@ -2385,10 +2391,13 @@ const LSL = (() => {
     const since = ' since the ' + esc(wd(W.entry_date)) + ' close';
     const parts = [
       isNum(K.spread_pct) ? 'spread ' + made(K.spread_pct, 2) + since : isNum(lo) || isNum(sh) ? 'no spread: one side has no priced name' : 'no name priced' + since,
-      isNum(lo) || isNum(sh) ? [isNum(lo) ? 'long ' + made(lo, 2) : '', isNum(sh) ? 'short ' + made(sh, 2) : ''].filter(Boolean).join(', ') : '',
+      // what each side made, so a short's -1.50% is not read as its price falling
+      isNum(lo) || isNum(sh) ? [isNum(lo) ? 'long side made ' + made(lo, 2) : '', isNum(sh) ? 'short side made ' + made(sh, 2) : ''].filter(Boolean).join(', ') : '',
       isNum(B.move_pct) ? 'BTC ' + plain(B.move_pct, 2) : '',
       exitAt != null && exitAt <= Date.now() ? '<span class="wtxt">week ended ' + esc(wd(W.exit_date)) + '; no newer reading</span>' :
-        ph == null ? '<span class="wtxt">no live prices</span>' : ph > OLD_H ? '<span class="wtxt">prices ' + esc(old(ph)) + ' old, not current</span>' : 'prices ' + esc(old(ph)) + ' old',
+        ph == null ? '<span class="wtxt">no live prices</span>' : ph > OLD_H || P.stale === true ? '<span class="wtxt">prices ' + esc(old(ph)) + ' old, not current</span>' : 'prices ' + esc(old(ph)) + ' old',
+      // the Overview is the landing view: the result is never shown there without the rule's record
+      obj(K.history_test).verdict === 'history_passed' ? '<span class="mute">rule passed its history test, not yet proven live</span>' : '<span class="wtxt">rule failed its history test</span>',
     ];
     return a + ': ' + parts.filter(Boolean).join(' · ');
   }
