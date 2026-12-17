@@ -406,7 +406,7 @@
     <section id="sec-ls">
       <header><h2>Long / short board</h2><span class="age" id="age-ls"></span></header>
       <p class="lead" id="ls-lead">A fixed rule and its full record, side by side: the strongest and weakest liquid alts against BTC over the past 30 days, with the names that funding shows as crowded removed. The history applies the rule every Monday since the first week with a year of data; the ledger is the live record.</p>
-      <p class="hint" id="ls-desk" style="margin:-8px 0 12px"><a href="#desk">How this list is sized</a> <span id="ls-desk-note">on the paper desk, which holds Monday's list for a week</span></p>
+      <p class="hint" id="ls-desk" style="margin:-8px 0 12px"><span class="wtxt">This rule failed its history test</span>: it needed the same sign in all three periods and a t of 2.5 in the second. <span id="ls-desk-note"><a href="#desk">The paper desk</a> is on its own tab.</span></p>
       <div class="two" id="ls-lists"></div>
       <div class="card" id="ls-record" style="margin-top:12px"></div>
     </section>
@@ -1213,14 +1213,24 @@ function lsWithoutBest(v) {
   let n = v.weeks; while (n > 1 && Math.abs(v.spread_hit * n - Math.round(v.spread_hit * n)) > 1e-6) n--;
   return n > 1 ? (v.spread_mean * n - v.best_week) / (n - 1) : null;
 }
+/* Whether the paper desk holds this board's list. "How this list is sized" is offered only while the tab has its sizes. */
+function lsDeskNote(d) {
+  const D = deskInfo(d), K = D.K, desk = '<a href="#desk">The paper desk</a> ', sized = (does) => 'The paper desk ' + does + '. <a href="#desk">How this list is sized</a>';
+  if (!K) return desk + (d.load_error ? 'is not loaded.' : 'has not started and holds no list.');
+  const alt = K.rule === 'ALT_LS', entry = deskEntry(K), other = DESK_RULE[K.rule];
+  if (D.status === 'stopped') return desk + (keyList(K.positions).length ? 'is stopped: what it holds leaves at the ' + (isDay(K.exit_date) ? esc(deskDay(K.exit_date)) : 'next') + ' close.' : 'is stopped and holds nothing.');
+  if (D.status === 'running') return alt ? sized("holds Monday's list for a week") : desk + 'holds ' + (other || 'another rule') + ', not this list.';
+  if (D.off) return desk + 'is switched off and holds nothing.';
+  if (D.status === 'waiting' && entry) return alt ? sized("enters Monday's list at the " + esc(deskDay(entry)) + ' close') : desk + 'takes ' + (other || 'another rule') + ', not this list.';
+  return desk + 'holds nothing now' + (D.status === 'missed' ? ": this week's list was not ready before the close." : '.');
+}
 function renderLsBoard(d) {
   const lists = $('#ls-lists'), rec = $('#ls-record'); if (!lists) return;
+  $('#ls-desk-note').innerHTML = lsDeskNote(d);
   lists.innerHTML = '<div class="empty">Loading the board…</div>'; rec.innerHTML = '';
   loadLsBoard(d).then((B) => {
     if (!B) { lists.innerHTML = '<div class="empty">No board yet: scripts/alt_ls_board.py has not written ls_board.</div>'; return; }
     stamp('age-ls', B.as_of);
-    const held = (keyObj(d.desk) || {}).rule;  // once the desk holds another rule, this list is not the one it sizes
-    if (/^LS2/.test(String(held || ''))) { $('#ls-desk a').textContent = 'The paper desk'; $('#ls-desk-note').textContent = 'now holds ' + (DESK_RULE[held] || 'another rule') + ', not this list'; }
     const pc1 = (x, dgt = 1) => isNum(x) ? '<span class="' + cls(x) + '">' + fmt.pct(x, dgt) + '</span>' : '–';
     // no open interest on any listed name: the column goes, and the record card says why
     const hasOi = [...(B.longs || []), ...(B.shorts || [])].some((r) => isNum(r.oi_chg30));
