@@ -1673,8 +1673,11 @@ function renderLiveBox(d) {
    - an average carries its number of weeks;
    - no dollar amounts, and no words that sell a rule before its label is On trial or Confirmed (deskText). */
 const DESK_LABEL = { failed_history: 'Failed its history test', not_proven: 'Not proven', on_trial: 'On trial', confirmed: 'Confirmed live' };
-const DESK_HEAD = { failed_history: 'This rule failed its history test', not_proven: 'This rule is not proven', on_trial: 'This rule passed its history test and is on trial', confirmed: 'This rule passed its history test and its live test' };
+const DESK_HEAD = { failed_history: 'This rule failed its history test', not_proven: 'This rule is not proven', on_trial: 'This rule passed its history test and is on trial', confirmed: 'This rule passed its live test' };
+/* A rule LS2 left not proven is put on the desk too, so Confirmed live says nothing about the history test: the verdict does. */
+const DESK_CONFIRMED = { PASS: 'This rule passed its history test and its live test', 'NOT PROVEN': 'This rule passed its live test; its history test left it not proven' };
 const DESK_RULE = { ALT_LS: 'the long / short board on the Alts tab', LS2_THREE: 'LS2, three rankings averaged', LS2_FUNDING: 'LS2, funding alone' };
+const LS2_ID = { LS2_THREE: 'three', LS2_FUNDING: 'funding' };  // a rule of the desk's file, and its book in the ls2 file
 const DESK_TEXT = {
   waiting: "No book yet. The first list is sized on Tuesday morning and entered at Tuesday's close.",
   missed: 'No book this week: the list was not ready before the close.',
@@ -1708,16 +1711,23 @@ function deskStamp(id, asOf, label) {
   const el = document.getElementById(id), h = ageHours(asOf); if (el && asOf) el.className = 'age' + (h != null && h > 48 ? ' amber' : '');
 }
 
+/* The LS2 book behind a rule of the desk, with its verdict; {} for the other rule and before the score. */
+const ls2Of = (d, rule) => (LS2_ID[rule] && keyList((keyObj(d.ls2) || {}).books).find((b) => b.id === LS2_ID[rule])) || {};
+/* The label goes with the rule: the Alts board's has failed its history test whatever the file or the live record says
+   (pre-registration, sections 15 and 17), and an LS2 book without one takes that of its verdict. */
+const deskTag = (d, rule, given) => rule === 'ALT_LS' ? 'failed_history' : DESK_LABEL[given] ? given : { PASS: 'on_trial', 'NOT PROVEN': 'not_proven' }[ls2Of(d, rule).verdict] || null;
+
 /* What the Overview line and the tab both need: the status, its sentence, the label, the result since the start and the age. */
 function deskInfo(d) {
   const K = keyObj(d.desk);
   if (!K) return { K: null, status: 'waiting', label: 'No rule yet', text: d.load_error ? "data.json could not be loaded, so the desk's state is not known." : DESK_TEXT.waiting, start: null, since: null, stale: null };
   const B = keyObj(K.book) || {}, nav = keyObj(K.nav) || {}, status = String(K.status || 'waiting');
   const first = keyList(nav.date)[0] || (keyList(K.weeks).filter((w) => isDay(w.week) && w.status !== 'missed').map((w) => addDays(w.week, 1))[0]);
-  const last = K.as_of || K.written_at;
+  const last = K.as_of || K.written_at, tag = deskTag(d, K.rule, K.label);
   return {
-    K, status, free: K.label === 'on_trial' || K.label === 'confirmed',
-    label: DESK_LABEL[K.label] || (status === 'waiting' ? 'No rule yet' : 'No rule held'),
+    K, status, tag, free: tag === 'on_trial' || tag === 'confirmed', verdict: ls2Of(d, K.rule).verdict,
+    off: status === 'flat' && (!!K.rule || /switched off/i.test(String(K.status_text || ''))),  // ops/desk.json says so; flat without a rule is a failed study
+    label: DESK_LABEL[tag] || (K.rule ? 'No label in the file' : status === 'waiting' ? 'No rule yet' : 'No rule held'),
     text: K.status_text || DESK_TEXT[status] || '',
     start: isNum(B.start_pct) ? B.start_pct : isNum(B.index) ? B.index - 100 : null,  // the index starts at 100
     since: isDay(first) ? first : null,
@@ -1731,7 +1741,7 @@ function renderDeskLine(d) {
   const state = { waiting: 'no book yet', missed: 'no book this week', flat: 'flat', stopped: 'stopped' }[D.status];
   el.innerHTML = '<a href="#desk">Paper desk</a>' + (d.load_error ? ' · not loaded' :
     (isNum(D.start) && D.status !== 'waiting' ? ' ' + bookPct(D.start) + (D.since ? ' since ' + esc(shortDate(D.since)) : ' since the start') : '') +
-    [state, D.K && D.K.label ? low : '', D.stale ? '<span class="wtxt">not marked since ' + esc(shortDate(D.stale)) + '</span>' : ''].filter(Boolean).map((x) => ' · ' + x).join(''));
+    [state, D.tag ? low : '', D.stale ? '<span class="wtxt">not marked since ' + esc(shortDate(D.stale)) + '</span>' : ''].filter(Boolean).map((x) => ' · ' + x).join(''));
 }
 
 /* The history periods with their week counts. The desk file may not carry the counts; the board or the study this history was
@@ -1740,24 +1750,24 @@ function deskHistory(K, d) {
   const H = keyObj(K.history) || {}, notes = keyList(H.notes).map(String), ls2 = /^LS2/.test(String(K.rule || ''));
   const full = notes.some((n) => /best week/i.test(n)) && notes.some((n) => /funding filter/i.test(n));
   const BP = ((d.ls_board || {}).history || {}).periods || {};
-  const book = keyList((keyObj(d.ls2) || {}).books).find((b) => b.id === (K.rule === 'LS2_FUNDING' ? 'funding' : 'three'));
-  const from = ls2 ? keyList((book || {}).periods) : ['train', 'validation', 'test'].map((k) => BP[k] && { weeks: BP[k].weeks, mean_pct: BP[k].spread_mean * 100 });
+  const from = ls2 ? keyList(ls2Of(d, K.rule).periods) : ['train', 'validation', 'test'].map((k) => BP[k] && { weeks: BP[k].weeks, mean_pct: BP[k].spread_mean * 100 });
   return { notes, rows: keyList(H.periods).map((p, i) => {
     const held = !ls2 && !full && (/2026/.test(String(p.name)) || i === 2), src = from[i];
     const same = src && isNum(src.weeks) && isNum(src.mean_pct) && isNum(p.mean_pct) && Math.abs(src.mean_pct - p.mean_pct) < 0.006;
     return { name: p.name, mean: held ? null : p.mean_pct, t: held ? null : p.t, weeks: isNum(p.weeks) ? p.weeks : same ? src.weeks : null, held };
   }) };
 }
-/* The one sentence under the title: what the history test said, and what this is. */
+/* The one sentence under the title: what the history test said, and what this is. The words are the page's own for each label;
+   the file's headline is only for a label the page does not know. */
 function deskSentence(D, hist) {
   const K = D.K, tail = 'This is a live record, not a recommendation.';
-  const head = (K.headline ? deskText(K.headline, D.free) : DESK_HEAD[K.label] || '').replace(/[.\s]+$/, '');
+  const head = ((D.tag === 'confirmed' && DESK_CONFIRMED[D.verdict]) || DESK_HEAD[D.tag] || deskText(K.headline, D.free)).replace(/[.\s]+$/, '');
   if (!head) return 'A paper book: it places no orders. ' + tail;
   const got = hist.rows.filter((r) => isNum(r.mean)), and = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
   if (!got.length) return head + '. ' + tail;
   const known = got.every((r) => isNum(r.weeks)), all = got.length === hist.rows.length;
-  const luck = K.label === 'failed_history' && all && got.every((r) => isNum(r.t) && Math.abs(r.t) < 2);
-  return head + (head.includes(':') ? '. The test gave ' : ': ') + and(got.map((r) => plainPct(r.mean))) + ' a week in ' + (all ? 'its ' + ({ 2: 'two ', 3: 'three ' }[got.length] || '') + 'period' + (got.length > 1 ? 's' : '') : got.length + ' of its ' + hist.rows.length + ' periods') +
+  const luck = D.tag === 'failed_history' && all && got.every((r) => isNum(r.t) && Math.abs(r.t) < 2);
+  return head + (head.includes(':') || (D.tag === 'confirmed' && !DESK_CONFIRMED[D.verdict]) ? '. Its history test gave ' : ': ') + and(got.map((r) => plainPct(r.mean))) + ' a week in ' + (all ? 'its ' + ({ 2: 'two ', 3: 'three ' }[got.length] || '') + 'period' + (got.length > 1 ? 's' : '') : got.length + ' of its ' + hist.rows.length + ' periods') +
     ' (' + (known ? and(got.map((r) => fmt.int(r.weeks))) + ' weeks' : 'the file does not give their weeks') + ')' + (luck ? ', none distinguishable from luck' : '') + '. ' +
     hist.notes.map((n) => deskText(n, D.free).replace(/[.\s]+$/, '') + '. ').join('') + tail;
 }
