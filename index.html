@@ -232,7 +232,8 @@
     .tbl-wrap.wide th:first-child, .tbl-wrap.wide td:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; }
   }
 
-  /* Desk tab: a table on wide screens, one line per position on phones */
+  /* Desk tab: a table on wide screens, one line per position on phones. Its text comes from files, so a long word breaks */
+  #tab-desk { overflow-wrap: anywhere; } #tab-desk th { overflow-wrap: normal; }
   section h2 .chip { font-weight: 400; letter-spacing: 0; margin-left: 6px; display: inline-block; }
   .desk-cards { display: none; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
   .desk-cards details { border-top: 1px solid var(--line-soft); }
@@ -1697,10 +1698,11 @@ const DESK_TEXT = {
 const DESK_WORDS = [[/\btrade ideas?\b/gi, 'name'], [/\bsignals\b/gi, 'readings'], [/\bsignal\b/gi, 'reading'], [/\bedges?\b/gi, 'advantage'], [/\bconvictions?\b/gi, 'weight']];
 const keyObj = (x) => x && typeof x === 'object' && !Array.isArray(x) ? x : null;
 const keyList = (x) => Array.isArray(x) ? x.filter((v) => v != null) : [];
-/* Text from the desk or ls2 file, escaped. `free` is true once the rule is On trial or Confirmed. */
+/* Text from the desk or ls2 file, escaped. `free` is true once the rule is On trial or Confirmed. A word in capitals is a coin's
+   ticker (EDGE) and stays. */
 function deskText(s, free) {
   let t = String(s ?? '').replace(/\$\s?\d[\d.,]*\s?(?:k|m|bn?|million|billion)?\b/gi, '[amount]');
-  if (!free) for (const [re, w] of DESK_WORDS) t = t.replace(re, (m) => m[0] === m[0].toLowerCase() ? w : w[0].toUpperCase() + w.slice(1));
+  if (!free) for (const [re, w] of DESK_WORDS) t = t.replace(re, (m) => m === m.toUpperCase() ? m : m[0] === m[0].toLowerCase() ? w : w[0].toUpperCase() + w.slice(1));
   return esc(t);
 }
 /* Profit or loss of the paper book, coloured; rounded first, so a loss too small to print is not a red -0.00%. */
