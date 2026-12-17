@@ -1726,6 +1726,8 @@ const noDot = (s) => String(s).replace(/[.\s]+$/, '');
 function bookPct(x, d = 2) { if (!isNum(x)) return '<span class="mute">–</span>'; const r = +x.toFixed(d); return '<span class="' + cls(r) + '">' + fmt.pct(r, d) + '</span>'; }
 const plainPct = (x, d = 2) => isNum(x) ? fmt.pct(+x.toFixed(d), d) : '–';
 const sizePct = (x, d = 2) => isNum(x) ? +x.toFixed(d) + '%' : '–';
+/* Distance below the peak, cut to one decimal as the alerts cut it: 9.96 is a 9.9 beside the brake at 10, not a 10.0. */
+const cut1 = (x) => Math.floor(x * 10 + 1e-6) / 10;
 const deskDay = (iso) => new Date(String(iso).slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
 const deskPx = (x) => !isNum(x) ? '–' : x !== 0 && Math.abs(x) < 0.01 ? x.toPrecision(4) : fmt.usd(x);
 const deskTile = (k, v, n) => '<div><div class="k">' + k + '</div><div class="v">' + v + '</div><div class="n">' + (n || '') + '</div></div>';
@@ -1844,9 +1846,13 @@ function deskSentence(D, hist) {
   if (!got.length) return paper + whose + (head ? head + '. ' : '') + tail;
   const known = got.every((r) => isNum(r.weeks)), all = got.length === hist.rows.length;
   const luck = D.tag === 'failed_history' && all && got.every((r) => isNum(r.t) && Math.abs(r.t) < 2);
-  return paper + whose + (D.tag === 'failed_history' ? head + ': ' : (head ? head + '. ' : '') + (/history test/.test(head) ? 'The' : 'Its') + ' history test gave ') + and(got.map((r) => plainPct(r.mean))) + " a week on one side's size, in " +
+  // a failed rule that luck does not explain gets its bar first and each period's t: means above zero right after the colon
+  // read as its result. The bar is the Alts tab's, of the board's rule; another rule's is not known here
+  const why = D.tag === 'failed_history' && !luck, ts = why && got.every((r) => isNum(r.t)) ? '; t ' + and(got.map((r) => fmt.num(r.t, 2))) : '';
+  return paper + whose + (luck ? head + ': ' : (head ? head + (why && K.rule === 'ALT_LS' ? ': it needed the same sign in all three periods and a t of 2.5 in the second. ' : '. ') : '') +
+    (/history test/.test(head) ? 'The' : 'Its') + ' history test gave ') + and(got.map((r) => plainPct(r.mean))) + " a week on one side's size, in " +
     (all ? 'its ' + ({ 2: 'two ', 3: 'three ' }[got.length] || '') + 'period' + (got.length > 1 ? 's' : '') : got.length + ' of its ' + hist.rows.length + ' periods') +
-    ' (' + (known ? and(got.map((r) => fmt.int(r.weeks))) + ' weeks' : 'the file does not give their weeks') + ')' + (luck ? ', none distinguishable from luck' : '') + '. ' +
+    ' (' + (known ? and(got.map((r) => fmt.int(r.weeks))) + ' weeks' : 'the file does not give their weeks') + ts + ')' + (luck ? ', none distinguishable from luck' : '') + '. ' +
     (hist.with26 ? '2026 is ' + deskText(hist.with26, D.free) + '. ' : hist.notes.map((n) => noDot(deskText(n, D.free)) + '. ').join('')) + tail;
 }
 /* The next date and what happens at its close. */
@@ -1871,7 +1877,7 @@ function deskSized(D) {
 }
 function deskTiles(D) {
   const K = D.K, B = keyObj(K.book) || {}, X = keyObj(K.exposure) || {}, nav = keyList((keyObj(K.nav) || {}).index), next = deskNext(D), N = deskSized(D);
-  const jump = keyList(K.stress).find((s) => /800/.test(String(s.name))), dd = isNum(B.drawdown_pct) ? +Math.abs(B.drawdown_pct).toFixed(1) : null;
+  const jump = keyList(K.stress).find((s) => /800/.test(String(s.name))), dd = isNum(B.drawdown_pct) ? cut1(Math.abs(B.drawdown_pct)) : null;
   const sides = (l, s, b) => [sizePct(l) + ' long, ' + sizePct(s) + ' short', 'of the book; BTC hedge ' + plainPct(b, 2)];
   return (D.start == null ? '' : deskTile((D.ends && !D.held ? 'Last record' : 'Book') + (D.since ? ', since ' + esc(shortDate(D.since)) : ', since the start'), bookPct(D.start) + (nav.filter(isNum).length > 2 ? ' <span class="mute">' + spark(nav) + '</span>' : ''),
       (isDay(K.as_of) ? esc(shortDate(K.as_of)) : 'last close') + ' ' + bookPct(B.day_pct) + (isNum(B.week_pct) ? ' · this week ' + bookPct(B.week_pct) : '') + '<br>index ' + fmt.num(B.index, 2) + (dd ? ', ' + fmt.num(dd, 1) + '% below its peak' : ''))) +
@@ -1948,7 +1954,7 @@ function deskHurt(D) {
   return deskSec('What could hurt', bare ? 'Nothing is held now. These are the limits of the next list.' : 'What the ' + (N ? 'sized list' : 'open book') + ' would lose or make, in percent of the book, if this happened at once.', '<div class="card">' +
     (bare ? limits : S.length ? S.map((s) => deskRow(deskText(s.name, D.free) + (s.who ? ' <span class="mute">' + esc(s.who) + '</span>' : ''), bookPct(s.pct, 1))).join('') + '' : '<div class="row mute">No stress figures in the file.</div>') +
     (bare || S.some((s) => /800/.test(String(s.name))) ? '<div class="foot">A rise of about 800% in a week has happened: AKE in July 2026, the worst in this data.</div>' : '') +
-    (D.held && dd != null && br ? '<div style="margin-top:10px;font-size:13px"><span class="' + (dd >= br / 2 ? 'wtxt' : '') + '">' + 'The book is ' + (dd < 0.005 ? 'at its peak' : (dd < 0.1 ? 'less than 0.1' : fmt.num(dd, 1)) + '% below its peak') + '</span> <span class="mute">· ' + (dd >= br ? 'past the brake at ' + sizePct(br, 1) : 'brake at ' + sizePct(br, 1)) + '</span>' + meterBar(dd / br) + '</div>' : '') +
+    (D.held && dd != null && br ? '<div style="margin-top:10px;font-size:13px"><span class="' + (dd >= br / 2 ? 'wtxt' : '') + '">' + 'The book is ' + (dd < 0.005 ? 'at its peak' : (dd < 0.1 ? 'less than 0.1' : fmt.num(cut1(dd), 1)) + '% below its peak') + '</span> <span class="mute">· ' + (dd >= br ? 'past the brake at ' + sizePct(br, 1) : 'brake at ' + sizePct(br, 1)) + '</span>' + meterBar(dd / br) + '</div>' : '') +
     (br && D.status !== 'stopped' ? '<div class="foot">The brake: if the book closes a day ' + sizePct(br, 1) + ' or more below its peak, everything leaves at the next close.</div>' : '') + '</div>');
 }
 function deskLive(D, hist) {
@@ -2021,13 +2027,15 @@ function ls2OnDesk(d, id) {
 function ls2Checks(list, free) {
   return keyList(list).map((g) => '<div class="row"><span><span aria-hidden="true" style="display:inline-block;width:18px">' + (g.ok === true ? '✓' : g.ok === false ? '✗' : '·') + '</span>' + deskText(g.text || g.name, free) + (g.detail ? ' <span class="mute">' + deskText(g.detail, free) + '</span>' : '') + '</span><span class="mute" style="white-space:nowrap">' + (g.ok === true ? 'met' : g.ok === false ? 'not met' : 'not run') + '</span></div>').join('');
 }
+/* A t beside its bar with the decimals that keep it on its side, as ls2.decimals keeps it in the record: 3.5996 is not a 3.60. */
+function tSide(t, bar) { let n = 2; while (isNum(t) && n < 12 && (+t.toFixed(n) >= bar) !== (t >= bar)) n++; return fmt.num(t, n); }
 function ls2Book(b, L, free, role) {
   const S = keyObj(b.split) || {}, bar = isNum(L.bar) ? L.bar : 3.6, ci = keyList(b.ci_pct), wk = isNum(L.weeks) ? fmt.int(L.weeks) + ' weeks' : 'number of weeks not in the file';
   const name = LS2_BOOK[b.id] || deskText(b.name, free), both = (x, y) => isNum(x) && isNum(y) ? x + y : null;
   const part = (l, v, sub) => '<div class="row"><span class="l"' + (sub ? ' style="padding-left:12px"' : '') + '>' + l + '</span><span>' + plainPct(v, 3) + '</span></div>';
   const Q = keyList(b.quintiles_pct), P = keyList(b.periods), met = keyList(b.conditions).filter((c) => c.ok === true).length;
   return '<div class="card"><h3>' + name + '<span style="display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end">' + (role ? '<span class="chip">' + role + '</span>' : '') + '<span class="chip">' + esc(String(b.verdict || 'no verdict').slice(0, 24)) + '</span></span></h3>' +
-    '<div class="big">t ' + fmt.num(b.t, 2) + ' <span style="font-size:14px;font-weight:400;color:var(--text-2)">against ' + fmt.num(bar, 1) + ' to pass</span></div>' + (isNum(b.t) ? meterBar(b.t / bar) : '') +
+    '<div class="big">t ' + tSide(b.t, bar) + ' <span style="font-size:14px;font-weight:400;color:var(--text-2)">against ' + fmt.num(bar, 1) + ' to pass</span></div>' + (isNum(b.t) ? meterBar(b.t / bar) : '') +
     deskRow('Mean a week, after costs', plainPct(b.mean_pct) + ' <span class="mute">over ' + wk + '</span>') +
     (ci.length === 2 && ci.every(isNum) ? deskRow('95% interval', plainPct(ci[0]) + ' to ' + plainPct(ci[1])) : '') +
     deskRow('Sharpe · worst week · costs a week', fmt.num(b.sharpe, 2) + ' · ' + plainPct(b.worst_week_pct, 1) + ' · ' + (isNum(b.cost_pct) ? fmt.num(Math.abs(b.cost_pct), 2) + '%' : '–')) +
