@@ -306,6 +306,7 @@
 
   <!-- ================= OVERVIEW ================= -->
   <div class="tab" id="tab-overview">
+    <p class="hint" id="desk-line" style="margin:16px 0 0;font-size:13px"></p>
     <section id="sec-now">
       <header><h2>Market now</h2><span class="age" id="age-now"></span></header>
       <p class="lead">Readings from daily closes. Nothing on this tab is a tested trading signal unless it says so.</p>
@@ -405,6 +406,7 @@
     <section id="sec-ls">
       <header><h2>Long / short board</h2><span class="age" id="age-ls"></span></header>
       <p class="lead" id="ls-lead">A fixed rule and its full record, side by side: the strongest and weakest liquid alts against BTC over the past 30 days, with the names that funding shows as crowded removed. The history applies the rule every Monday since the first week with a year of data; the ledger is the live record.</p>
+      <p class="hint" id="ls-desk" style="margin:-8px 0 12px"><a href="#desk">How this list is sized</a> <span id="ls-desk-note">on the paper desk, which holds Monday's list for a week</span></p>
       <div class="two" id="ls-lists"></div>
       <div class="card" id="ls-record" style="margin-top:12px"></div>
     </section>
@@ -1217,6 +1219,8 @@ function renderLsBoard(d) {
   loadLsBoard(d).then((B) => {
     if (!B) { lists.innerHTML = '<div class="empty">No board yet: scripts/alt_ls_board.py has not written ls_board.</div>'; return; }
     stamp('age-ls', B.as_of);
+    const held = (keyObj(d.desk) || {}).rule;  // once the desk holds another rule, this list is not the one it sizes
+    if (/^LS2/.test(String(held || ''))) { $('#ls-desk a').textContent = 'The paper desk'; $('#ls-desk-note').textContent = 'now holds ' + (DESK_RULE[held] || 'another rule') + ', not this list'; }
     const pc1 = (x, dgt = 1) => isNum(x) ? '<span class="' + cls(x) + '">' + fmt.pct(x, dgt) + '</span>' : '–';
     // no open interest on any listed name: the column goes, and the record card says why
     const hasOi = [...(B.longs || []), ...(B.shorts || [])].some((r) => isNum(r.oi_chg30));
@@ -2497,7 +2501,7 @@ function riskHover(ev) {
 
 /* ---------- tabs ---------- */
 const TABS = {
-  overview: [renderNow, renderSignal, renderDerivGlance, renderMovers, renderMainCharts],
+  overview: [renderDeskLine, renderNow, renderSignal, renderDerivGlance, renderMovers, renderMainCharts],
   desk: [renderDesk, renderLs2],
   state: [renderRisk, renderStateTab],
   alts: [renderLsBoard, renderRelative, renderUniverse, renderExtremes, renderIdeas, renderBook, renderPair],
