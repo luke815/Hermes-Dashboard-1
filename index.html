@@ -331,7 +331,7 @@
   <div class="tab" id="tab-state">
     <section id="sec-risk">
       <header><h2>Risk dial</h2><span class="age" id="age-risk"></span></header>
-      <p class="lead" id="risk-lead">The state the regime rules read on the last close and the gross exposure dial they set, with every input and the date of its source. Context for sizing, not a tested signal; the card's own status is shown under the dial.</p>
+      <p class="lead" id="risk-lead">The state the regime rules read on the last close and the gross exposure dial they set, with every input and the date of its source. The dial failed its admission backtest on 2026-11-20 (R4, results/2026-11-20_l6_r4.json): its Calmar was below buy and hold's in validation and below the 200-day rule's in test. Shown as context, not for sizing.</p>
       <div id="risk-box"></div>
     </section>
 
@@ -2034,7 +2034,8 @@ function renderStateTab(d) {
    (research repo) writes it whole from one walk of the state machine: every input carries its source's last date, a stale flag
    and the reason it is unavailable, the vol scalar is the one the dial used, and series holds a year of dial and state.
    Before that three scripts wrote parts of it on different days, so a card in that older shape (no series, inputs without
-   as_of) shows only its state, dial and rules. */
+   as_of) shows only its state, dial and rules. The card carries no backtest verdict, so the dial's (R4, rejected on
+   2026-11-20, results/2026-11-20_l6_r4.json in the research repo) is written into the section's lead and the Dial tile. */
 const RISK_STATE_VAR = { risk_on_trend: '--up', risk_on_early: '--cold', neutral: '--text-3', risk_off_distribution: '--warn', risk_off_trend_down: '--down', defensive_after_capitulation: '--hot' };
 const RISK_STATE_CHIP = { risk_on_trend: 'up', risk_on_early: 'cold', risk_off_distribution: 'warn', risk_off_trend_down: 'down', defensive_after_capitulation: 'hot' };
 const riskWords = (s) => String(s ?? 'unknown').replace(/_/g, ' ');
@@ -2074,21 +2075,30 @@ function riskHtml(R, d) {
   const cut = R.emergency_cut === true;
   const days = isNum(R.days_in_state) ? fmt.int(R.days_in_state) + (R.days_in_state === 1 ? ' day' : ' days') : '';
   const stateTile = tile('State', '<span class="chip ' + (RISK_STATE_CHIP[R.state] || '') + '">' + esc(riskWords(R.state)) + '</span>', days + (R.changed_on ? (days ? ', ' : '') + 'since ' + esc(R.changed_on) : ''));
-  const dialTile = tile('Dial', fmt.num(R.dial, 2), 'gross exposure, 1.0 = full' + (R.status ? ' · ' + esc(R.status) : ''));
+  // "provisional" is the card's own status, not a pending test: the dial's admission test is done and rejected it
+  const dialTile = tile('Dial', fmt.num(R.dial, 2), 'gross exposure, 1.0 = full · failed its backtest (R4)' + (R.status ? ' · status: ' + esc(R.status) : ''));
   const rules = Array.isArray(R.rules_fired) && R.rules_fired.length ? '<p class="hint" style="margin:0 0 10px">Rules fired: ' + R.rules_fired.map(esc).join('; ') + '</p>' : '';
   if (!riskIsFull(R)) {
-    return lag + '<div class="strip" id="risk-strip">' + stateTile + dialTile + tile('Emergency cut', cut ? '<span class="neg">on</span>' : 'off', 'cuts the dial by a third') + '</div>' + rules +
-      '<div class="card verdict-box" id="risk-note"><div style="font-size:13px;color:var(--text-2);max-width:100ch">This file holds the risk card in its older format, put together by three scripts on different days: its inputs, vol scalar and paper track are not for the card’s day, so only the state, dial and rules are shown. The next daily refresh on the box writes the full card: each input with its date, the vol scalar the dial used, the paper track and a year of the dial.</div></div>';
+    // the older card's inputs are not for its day, so the page cannot say whether the cut could fire; a bare "off" would
+    // read as calm, so the cut is shown only when it is on
+    return lag + '<div class="strip" id="risk-strip">' + stateTile + dialTile + (cut ? tile('Emergency cut', '<span class="neg">on</span>', 'cuts the dial by a third') : '') + '</div>' + rules +
+      '<div class="card verdict-box" id="risk-note"><div style="font-size:13px;color:var(--text-2);max-width:100ch">This file holds the risk card in its older format, put together by three scripts on different days: its inputs, vol scalar and paper track are not for the card’s day, so only the state, dial and rules are shown. The full card, with each input’s date, the vol scalar the dial used, the paper track and a year of the dial, is written by scripts/build_risk.py, which has not written this file; the card here is ' + (asOf ? 'for ' + esc(asOf) : 'undated') + '.</div></div>';
   }
   const ins = R.inputs, vs = R.vol_scalar;
   const mid = isNum(R.dial) && isNum(vs) && vs ? R.dial / vs / (cut ? 2 / 3 : 1) : null;
-  const casc = ins.find((i) => i.name === 'liq_cascade');
+  // RISK_REGIME.md section 2 gives the cut two triggers, a liquidation cascade and the alt basket's one-day drop past its
+  // one-year 1st percentile. With neither read the cut cannot fire, and "off" would read as calm.
+  const unread = [['cascade', 'liq_cascade'], ['alt-basket drop', 'alt_drop_cut']].map(([w, k]) => [w, ins.find((i) => i.name === k)]).filter(([, i]) => i && !i.available);
+  const how = unread.every(([, i]) => riskNotComputed(i)) ? 'computed' : 'read on ' + esc(asOf);
+  const cutTile = cut ? tile('Emergency cut', '<span class="neg">on</span>', 'cuts the dial by a third')
+    : unread.length === 2 ? tile('Emergency cut', '<span class="wtxt">cannot fire</span>', 'neither trigger (cascade, alt-basket drop) is ' + how + '; when on it cuts the dial by a third')
+    : tile('Emergency cut', 'off', 'cuts the dial by a third' + (unread.length ? '; its ' + unread[0][0] + ' trigger is not ' + how : ''));
   const P = R.paper && typeof R.paper === 'object' ? R.paper : {};
   const paperSub = !P.since ? 'not started' : P.through && P.through === P.since ? 'starts ' + esc(P.since) + '; no return yet' :
     (isNum(P.hold_return) ? 'at the dial, vs ' + pc(P.hold_return) + ' holding the 40/20/40 BTC/ETH/alt blend · ' : '') + 'since ' + esc(P.since) + (P.through ? ' to ' + esc(P.through) : '');
   let html = lag + '<div class="strip" id="risk-strip">' + stateTile + dialTile +
     tile('Vol scalar', fmt.num(vs, 2), mid != null ? 'used by the dial: ' + fmt.num(mid, 2) + ' for the state × ' + fmt.num(vs, 2) + (cut ? ' × 2/3' : '') + ' = ' + fmt.num(R.dial, 2) + '. Target vol over 30-day realized, held to 0.5 to 1.3' : '') +
-    tile('Emergency cut', cut ? '<span class="neg">on</span>' : 'off', 'cuts the dial by a third' + (casc && !casc.available ? '; its cascade input is not computed' : '')) +
+    cutTile +
     tile('Paper track', isNum(P.return) ? pc(P.return) : '–', paperSub) + '</div>' + rules;
   if (R.note) html += '<div class="card" id="risk-note" style="margin-bottom:12px"><h3>Note</h3><div style="font-size:13px;color:var(--text-2);max-width:100ch">' + esc(R.note) + '</div></div>';
   const S = R.series, n = Math.min(S.date.length, S.dial.length, S.state.length);
@@ -2130,7 +2140,15 @@ function drawRiskChart() {
   const W = w - L - RM, x = (i) => L + i / (n - 1) * W;
   const vals = dial.filter(isNum), hi = Math.max(1.05, (vals.length ? Math.max(...vals) : 0) * 1.08), y = (v) => T + PH - v / hi * PH;
   ctx.clearRect(0, 0, w, h); ctx.font = '11px ' + css('--font');
-  for (let i = 0; i < n;) { let j = i; while (j < n - 1 && st[j + 1] === st[i]) j++; ctx.fillStyle = riskStateColor(st[i], 0.22); ctx.fillRect(x(i), T, Math.min(L + W, x(j + 1)) - x(i), PH); i = j + 1; }
+  // Day k owns the strip halfway to its neighbours, so a state that starts on the card's day gets a band at the right edge
+  // (from x(i) to x(j + 1) it had none). A band under 3px is widened leftwards over the one before, so one day stays visible.
+  const half = W / (n - 1) / 2, edge = (k) => Math.max(L, Math.min(L + W, x(k) + half)), bands = [];
+  for (let i = 0; i < n;) {
+    let j = i; while (j < n - 1 && st[j + 1] === st[i]) j++;
+    const b = edge(j), a = Math.max(L, Math.min(edge(i - 1), b - 3));
+    ctx.clearRect(a, T, b - a, PH); ctx.fillStyle = riskStateColor(st[i], 0.22); ctx.fillRect(a, T, b - a, PH);
+    bands.push([a, b, i, j]); i = j + 1;
+  }
   const ticks = [0, 0.5, 1, 1.5].filter((v) => v <= hi);
   ctx.strokeStyle = css('--line-soft'); ctx.lineWidth = 1;
   ticks.forEach((v) => { ctx.beginPath(); ctx.moveTo(L, y(v)); ctx.lineTo(L + W, y(v)); ctx.stroke(); });
@@ -2145,7 +2163,7 @@ function drawRiskChart() {
     if (narrow && (m - 1) % 3) continue;
     const X = x(k); ctx.fillRect(X, T + PH + 2, 1, 4); ctx.fillText(shortDate(dd) + (m === 1 ? ' ' + dd.slice(2, 4) : ''), X, T + PH + 17);
   }
-  RISK_GEO = { L, W, n, dates, dial, st };
+  RISK_GEO = { L, W, n, dates, dial, st, bands };
   const days = {}; st.forEach((s) => { days[s] = (days[s] || 0) + 1; });
   const order = [...Object.keys(RISK_STATE_VAR), ...Object.keys(days).filter((s) => !(s in RISK_STATE_VAR))].filter((s) => days[s]);
   const lg = $('#risk-legend');
@@ -2155,7 +2173,9 @@ function riskHover(ev) {
   const g = RISK_GEO, tip = $('#risk-tip'); if (!g || !tip) return;
   const rect = ev.currentTarget.getBoundingClientRect(); const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
   if (mx < g.L || mx > g.L + g.W) { tip.style.display = 'none'; return; }
-  const k = Math.max(0, Math.min(g.n - 1, Math.floor((mx - g.L) / g.W * (g.n - 1))));
+  let k = Math.max(0, Math.min(g.n - 1, Math.round((mx - g.L) / g.W * (g.n - 1))));
+  // the band drawn under the pointer (the last drawn, where a widened one overlaps) decides the day, so the readout's state is the band's
+  for (let b = g.bands.length - 1; b >= 0; b--) { const [x0, x1, i, j] = g.bands[b]; if (mx >= x0 && mx <= x1) { k = Math.max(i, Math.min(j, k)); break; } }
   tip.innerHTML = '<b>' + esc(g.dates[k]) + '</b><br>dial ' + fmt.num(g.dial[k], 2) + '<br>' + esc(riskWords(g.st[k]));
   tip.style.display = 'block';
   const tw = tip.offsetWidth; tip.style.left = Math.min(rect.width - tw - 4, Math.max(0, mx + 12)) + 'px'; tip.style.top = Math.max(0, Math.min(my - 10, rect.height - tip.offsetHeight)) + 'px';
