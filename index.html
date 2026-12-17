@@ -329,6 +329,12 @@
 
   <!-- ================= STATE ================= -->
   <div class="tab" id="tab-state">
+    <section id="sec-risk">
+      <header><h2>Risk dial</h2><span class="age" id="age-risk"></span></header>
+      <p class="lead" id="risk-lead">The state the regime rules read on the last close and the gross exposure dial they set, with every input and the date of its source. Context for sizing, not a tested signal; the card's own status is shown under the dial.</p>
+      <div id="risk-box"></div>
+    </section>
+
     <section id="sec-state">
       <header><h2>Where each reading sits</h2><span class="age" id="age-state"></span></header>
       <p class="lead"><b>What followed, not what will follow.</b> Each tile: where the reading sits in its own past year (bottom fifth = the coldest 20% of days, top fifth = the hottest). Under it: what the coin did in the 30 days after past days in the same fifth, since the reading exists (each tile says its own start). The last five tiles are flows and macro (stablecoin supply, equities, VIX, dollar, real yields). Click a tile for the full path. Three pre-registered research passes found no reading that times BTC or ETH; this tab is for context.</p>
@@ -360,6 +366,7 @@
       <header><h2>Evidence and limits</h2></header>
       <div class="card" id="evidence-box"></div>
     </section>
+    <div class="pending" id="pending-state"></div>
   </div>
 
   <!-- ================= ALTS ================= -->
@@ -2001,7 +2008,7 @@ let STATE_DIRTY = false;
 function drawStateVisuals() {
   if (!rendered.has('state')) return;
   const tab = $('#tab-state'); if (!tab || !tab.classList.contains('on')) { STATE_DIRTY = true; return; }
-  STATE_DIRTY = false; safe(drawRegime); if (BR && STATE_SEL) safe(() => paintFan(STATE_SEL));
+  STATE_DIRTY = false; safe(drawRiskChart); safe(drawRegime); if (BR && STATE_SEL) safe(() => paintFan(STATE_SEL));
 }
 function drawStateAll(d) {
   safe(drawGlance, d);
@@ -2022,10 +2029,142 @@ function renderStateTab(d) {
   });
 }
 
+/* ---------- State tab: the risk card ----------
+   data.json's risk key is dashboard/keys/risk.json, copied in unchanged by the assembler. Since 2026-12-17 scripts/build_risk.py
+   (research repo) writes it whole from one walk of the state machine: every input carries its source's last date, a stale flag
+   and the reason it is unavailable, the vol scalar is the one the dial used, and series holds a year of dial and state.
+   Before that three scripts wrote parts of it on different days, so a card in that older shape (no series, inputs without
+   as_of) shows only its state, dial and rules. */
+const RISK_STATE_VAR = { risk_on_trend: '--up', risk_on_early: '--cold', neutral: '--text-3', risk_off_distribution: '--warn', risk_off_trend_down: '--down', defensive_after_capitulation: '--hot' };
+const RISK_STATE_CHIP = { risk_on_trend: 'up', risk_on_early: 'cold', risk_off_distribution: 'warn', risk_off_trend_down: 'down', defensive_after_capitulation: 'hot' };
+const riskWords = (s) => String(s ?? 'unknown').replace(/_/g, ' ');
+function riskStateColor(s, a) { const v = RISK_STATE_VAR[s]; return v ? rgba(css(v), a) : rgba(css('--text-3'), a / 2); }
+/* Inputs in percent (distances from an average, 30-day changes, drawdowns); the _pct inputs are trailing-year ranks, 0 to 1. */
+const RISK_PCT = new Set(['btc_vs_200d', 'weekly_band', 'sma50_vs_200d', 'alt_vs_200d', 'alt_vs_50d', 'eth_btc_30d', 'alt_vs_btc_30d', 'drawdown_90d', 'drawdown_ath', 'drawdown_alt_90d']);
+function riskVal(name, v) {
+  if (!isNum(v)) return '–';
+  if (/_pct$/.test(name) && v >= 0 && v <= 1) return ord(v * 100) + ' pct';
+  if (RISK_PCT.has(name)) return fmt.pct(v, 1);
+  if (name === 'rv_30') return fmt.num(v, 1) + '%';
+  if (name === 'dvol_minus_rv') return fmt.sgn(v, 1) + ' pts';
+  return fmt.num(v, Math.abs(v) < 0.1 ? 4 : Math.abs(v) < 10 ? 2 : 1);
+}
+/* The card build_risk.py writes: a series of dials and states, and inputs that carry their source date (null when none). */
+function riskIsFull(R) {
+  const S = R && R.series;
+  return !!(S && Array.isArray(S.date) && S.date.length && Array.isArray(S.dial) && Array.isArray(S.state) && Array.isArray(R.inputs) && R.inputs.every((i) => i && typeof i === 'object' && 'as_of' in i));
+}
+const riskNotComputed = (i) => !i.available && /^not (computed|applied)/.test(String(i.reason || ''));
+/* The reading column: the rule flag of an input read on the card's day, or why there is no reading, with the source's date. */
+function riskMark(i, asOf) {
+  const why = i.reason ? '<div class="mute small">' + esc(i.reason) + '</div>' : '';
+  if (i.available) {
+    const eff = i.effect && i.effect !== 'none' && i.effect !== 'neutral' ? '<span class="chip ' + ({ risk_on: 'up', risk_off: 'down', capitulation: 'cold' }[i.effect] || '') + '">' + esc(riskWords(i.effect)) + '</span> ' : '';
+    return eff + '<span class="mute">' + esc(riskWords(i.flag || '')) + '</span>';
+  }
+  if (riskNotComputed(i)) return '<span class="mute">' + esc(i.reason) + '</span>';
+  if (i.stale) return '<span class="wtxt">' + (i.as_of ? 'stale since ' + esc(i.as_of) : 'stale: no data from its source') + '</span>' + why;
+  return '<span class="wtxt">no reading on ' + esc(asOf) + (i.as_of ? ', last ' + esc(i.as_of) : '') + '</span>' + why;
+}
+/* The card as HTML for #risk-box; every string from the file goes through esc(). The chart is drawn by drawRiskChart. */
+function riskHtml(R, d) {
+  const tile = (k, v, n) => '<div><div class="k">' + esc(k) + '</div><div class="v">' + v + '</div><div class="n">' + (n || '') + '</div></div>';
+  const asOf = R.as_of ? String(R.as_of) : '';
+  const lag = asOf && d && d.panel_end && daysBetween(asOf.slice(0, 10), d.panel_end) > 0 ? '<div class="chips"><span class="chip warn">card for ' + esc(asOf) + '; the daily panel ends ' + esc(d.panel_end) + '</span></div>' : '';
+  const cut = R.emergency_cut === true;
+  const days = isNum(R.days_in_state) ? fmt.int(R.days_in_state) + (R.days_in_state === 1 ? ' day' : ' days') : '';
+  const stateTile = tile('State', '<span class="chip ' + (RISK_STATE_CHIP[R.state] || '') + '">' + esc(riskWords(R.state)) + '</span>', days + (R.changed_on ? (days ? ', ' : '') + 'since ' + esc(R.changed_on) : ''));
+  const dialTile = tile('Dial', fmt.num(R.dial, 2), 'gross exposure, 1.0 = full' + (R.status ? ' · ' + esc(R.status) : ''));
+  const rules = Array.isArray(R.rules_fired) && R.rules_fired.length ? '<p class="hint" style="margin:0 0 10px">Rules fired: ' + R.rules_fired.map(esc).join('; ') + '</p>' : '';
+  if (!riskIsFull(R)) {
+    return lag + '<div class="strip" id="risk-strip">' + stateTile + dialTile + tile('Emergency cut', cut ? '<span class="neg">on</span>' : 'off', 'cuts the dial by a third') + '</div>' + rules +
+      '<div class="card verdict-box" id="risk-note"><div style="font-size:13px;color:var(--text-2);max-width:100ch">This file holds the risk card in its older format, put together by three scripts on different days: its inputs, vol scalar and paper track are not for the card’s day, so only the state, dial and rules are shown. The next daily refresh on the box writes the full card: each input with its date, the vol scalar the dial used, the paper track and a year of the dial.</div></div>';
+  }
+  const ins = R.inputs, vs = R.vol_scalar;
+  const mid = isNum(R.dial) && isNum(vs) && vs ? R.dial / vs / (cut ? 2 / 3 : 1) : null;
+  const casc = ins.find((i) => i.name === 'liq_cascade');
+  const P = R.paper && typeof R.paper === 'object' ? R.paper : {};
+  const paperSub = !P.since ? 'not started' : P.through && P.through === P.since ? 'starts ' + esc(P.since) + '; no return yet' :
+    (isNum(P.hold_return) ? 'at the dial, vs ' + pc(P.hold_return) + ' holding the 40/20/40 BTC/ETH/alt blend · ' : '') + 'since ' + esc(P.since) + (P.through ? ' to ' + esc(P.through) : '');
+  let html = lag + '<div class="strip" id="risk-strip">' + stateTile + dialTile +
+    tile('Vol scalar', fmt.num(vs, 2), mid != null ? 'used by the dial: ' + fmt.num(mid, 2) + ' for the state × ' + fmt.num(vs, 2) + (cut ? ' × 2/3' : '') + ' = ' + fmt.num(R.dial, 2) + '. Target vol over 30-day realized, held to 0.5 to 1.3' : '') +
+    tile('Emergency cut', cut ? '<span class="neg">on</span>' : 'off', 'cuts the dial by a third' + (casc && !casc.available ? '; its cascade input is not computed' : '')) +
+    tile('Paper track', isNum(P.return) ? pc(P.return) : '–', paperSub) + '</div>' + rules;
+  if (R.note) html += '<div class="card" id="risk-note" style="margin-bottom:12px"><h3>Note</h3><div style="font-size:13px;color:var(--text-2);max-width:100ch">' + esc(R.note) + '</div></div>';
+  const S = R.series, n = Math.min(S.date.length, S.dial.length, S.state.length);
+  if (n >= 2) html += '<div class="card" id="risk-chart" style="padding:10px 12px;margin-bottom:12px"><h3>Dial and state, last ' + fmt.int(n) + ' days <span class="mute">' + esc(S.date[S.date.length - n]) + ' to ' + esc(S.date[S.date.length - 1]) + '</span></h3>' +
+    '<div class="regime-wrap"><canvas id="risk-canvas" role="img" aria-label="Dial over the last ' + fmt.int(n) + ' days, with the state as coloured bands behind it"></canvas><div class="regime-tip" id="risk-tip"></div></div><div class="legend-q" id="risk-legend"></div></div>';
+  const cols = [['Input', ''], ['Value', 'num'], ['Source date', ''], ['Reading', 'wrap']];
+  const row = (i) => [esc(i.name), riskVal(i.name, i.value) + (isNum(i.pct) && !/_pct$/.test(String(i.name)) ? ' <span class="mute">' + ord(i.pct * 100) + ' pct</span>' : ''), esc(i.as_of || '–'), riskMark(i, asOf)];
+  const read = ins.filter((i) => !riskNotComputed(i)), skipped = ins.filter(riskNotComputed);
+  const nStale = read.filter((i) => i.stale).length, nRead = read.filter((i) => i.available).length;
+  html += '<h3 class="sub-h">Inputs: ' + nRead + ' of ' + read.length + ' read on ' + esc(asOf) + (nStale ? ', <span class="wtxt">' + nStale + ' stale</span>' : '') + '</h3><div id="risk-inputs">' + table(cols, read.map(row)) + '</div>';
+  if (skipped.length) html += '<h3 class="sub-h" style="margin-top:14px">Not computed: ' + skipped.length + ' inputs the state rules cannot use</h3><div id="risk-missing">' + table(cols, skipped.map(row)) + '</div>';
+  const an = Array.isArray(R.analogs) ? R.analogs : [], tr = Array.isArray(R.transitions) ? R.transitions : [];
+  const fwd = (v) => isNum(v) ? pc(v) : '<span class="mute">not yet</span>';
+  if (an.length || tr.length) html += '<details class="sdet" id="risk-more"><summary>Analogs and the last state changes</summary><div class="two">' +
+    '<div><h3 class="sub-h">Latest earlier days in the same state, and the blend over the next 10 and 30 days</h3>' + (an.length ? table([['Date', ''], ['State', ''], ['Next 10d', 'num'], ['Next 30d', 'num']], an.map((a) => [esc(a.date), esc(riskWords(a.state)), fwd(a.fwd_10), fwd(a.fwd_30)])) : '<div class="empty">None.</div>') + '</div>' +
+    '<div><h3 class="sub-h">State changes, newest first</h3>' + (tr.length ? table([['Date', ''], ['From', ''], ['To', '']], tr.slice().reverse().map((t) => [esc(t.date), esc(riskWords(t.from)), esc(riskWords(t.to))])) : '<div class="empty">None.</div>') + '</div></div></details>';
+  return html;
+}
+let RISK = null, RISK_GEO = null;
+function renderRisk(d) {
+  const R = d.risk;
+  if (!R || typeof R !== 'object' || Array.isArray(R)) { RISK = null; markEmpty('sec-risk', 'state', 'risk dial'); return; }
+  markFull('sec-risk');
+  RISK = riskIsFull(R) ? R : null;
+  $('#risk-box').innerHTML = riskHtml(R, d);
+  stamp('age-risk', R.as_of, 'close');
+  const c = $('#risk-canvas');
+  if (c) { c.addEventListener('mousemove', riskHover); c.addEventListener('mouseleave', () => { const t = $('#risk-tip'); if (t) t.style.display = 'none'; }); const touch = (e) => { if (e.touches && e.touches[0]) riskHover({ currentTarget: c, clientX: e.touches[0].clientX, clientY: e.touches[0].clientY }); }; c.addEventListener('touchstart', touch, { passive: true }); c.addEventListener('touchmove', touch, { passive: true }); }
+  drawRiskChart();
+}
+/* A year of the dial as a line over its state as coloured bands; canvas, like the regime map, redrawn by drawStateVisuals. */
+function drawRiskChart() {
+  const c = $('#risk-canvas'), R = RISK; if (!c || !R) return;
+  const S = R.series, n = Math.min(S.date.length, S.dial.length, S.state.length); if (n < 2) return;
+  const dates = S.date.slice(-n), dial = S.dial.slice(-n), st = S.state.slice(-n);
+  const narrow = (c.parentElement.clientWidth || 600) < 560;
+  const L = 34, RM = 10, T = 8, PH = narrow ? 110 : 130, B = 24;
+  const { ctx, w, h } = canvasSetup(c, T + PH + B);
+  const W = w - L - RM, x = (i) => L + i / (n - 1) * W;
+  const vals = dial.filter(isNum), hi = Math.max(1.05, (vals.length ? Math.max(...vals) : 0) * 1.08), y = (v) => T + PH - v / hi * PH;
+  ctx.clearRect(0, 0, w, h); ctx.font = '11px ' + css('--font');
+  for (let i = 0; i < n;) { let j = i; while (j < n - 1 && st[j + 1] === st[i]) j++; ctx.fillStyle = riskStateColor(st[i], 0.22); ctx.fillRect(x(i), T, Math.min(L + W, x(j + 1)) - x(i), PH); i = j + 1; }
+  const ticks = [0, 0.5, 1, 1.5].filter((v) => v <= hi);
+  ctx.strokeStyle = css('--line-soft'); ctx.lineWidth = 1;
+  ticks.forEach((v) => { ctx.beginPath(); ctx.moveTo(L, y(v)); ctx.lineTo(L + W, y(v)); ctx.stroke(); });
+  ctx.fillStyle = css('--text-3'); ctx.textAlign = 'right'; ticks.forEach((v) => ctx.fillText(fmt.num(v, 1), L - 6, y(v) + 4));
+  ctx.strokeStyle = css('--accent'); ctx.lineWidth = 1.8; ctx.beginPath(); let on = false;
+  for (let k = 0; k < n; k++) { if (!isNum(dial[k])) { on = false; continue; } const X = x(k), Y = y(dial[k]); if (on) ctx.lineTo(X, Y); else { ctx.moveTo(X, Y); on = true; } }
+  ctx.stroke();
+  if (isNum(dial[n - 1])) { ctx.fillStyle = css('--accent'); ctx.beginPath(); ctx.arc(x(n - 1), y(dial[n - 1]), 3, 0, Math.PI * 2); ctx.fill(); }
+  ctx.fillStyle = css('--text-3'); ctx.textAlign = 'center';
+  for (let k = 0; k < n; k++) {
+    const dd = String(dates[k] || ''); if (dd.slice(8, 10) !== '01') continue; const m = +dd.slice(5, 7);
+    if (narrow && (m - 1) % 3) continue;
+    const X = x(k); ctx.fillRect(X, T + PH + 2, 1, 4); ctx.fillText(shortDate(dd) + (m === 1 ? ' ' + dd.slice(2, 4) : ''), X, T + PH + 17);
+  }
+  RISK_GEO = { L, W, n, dates, dial, st };
+  const days = {}; st.forEach((s) => { days[s] = (days[s] || 0) + 1; });
+  const order = [...Object.keys(RISK_STATE_VAR), ...Object.keys(days).filter((s) => !(s in RISK_STATE_VAR))].filter((s) => days[s]);
+  const lg = $('#risk-legend');
+  if (lg) lg.innerHTML = '<span><i style="background:' + css('--accent') + ';height:2px;border:0;vertical-align:3px"></i>dial, 1.0 = full gross</span>' + order.map((s) => '<span><i style="background:' + riskStateColor(s, 0.35) + '"></i>' + esc(riskWords(s)) + ', ' + fmt.int(days[s]) + 'd</span>').join('');
+}
+function riskHover(ev) {
+  const g = RISK_GEO, tip = $('#risk-tip'); if (!g || !tip) return;
+  const rect = ev.currentTarget.getBoundingClientRect(); const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+  if (mx < g.L || mx > g.L + g.W) { tip.style.display = 'none'; return; }
+  const k = Math.max(0, Math.min(g.n - 1, Math.floor((mx - g.L) / g.W * (g.n - 1))));
+  tip.innerHTML = '<b>' + esc(g.dates[k]) + '</b><br>dial ' + fmt.num(g.dial[k], 2) + '<br>' + esc(riskWords(g.st[k]));
+  tip.style.display = 'block';
+  const tw = tip.offsetWidth; tip.style.left = Math.min(rect.width - tw - 4, Math.max(0, mx + 12)) + 'px'; tip.style.top = Math.max(0, Math.min(my - 10, rect.height - tip.offsetHeight)) + 'px';
+}
+
 /* ---------- tabs ---------- */
 const TABS = {
   overview: [renderNow, renderSignal, renderDerivGlance, renderMovers, renderMainCharts],
-  state: [renderStateTab],
+  state: [renderRisk, renderStateTab],
   alts: [renderLsBoard, renderRelative, renderUniverse, renderExtremes, renderIdeas, renderBook, renderPair],
   derivatives: [renderDerivs, renderDerivCharts, renderExplore],
   research: [renderResearch, renderQueue, renderSweep, renderFactors, renderLedger, renderHeatStats, renderCandidates, renderLibrary],
