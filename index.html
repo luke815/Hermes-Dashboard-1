@@ -354,7 +354,7 @@
     <div id="desk-box"></div>
     <section id="sec-ls2">
       <header><h2>LS2 study</h2><span class="age" id="age-ls2" style="display:none"></span></header>
-      <p class="lead">The next rule under test. LS2 asks whether coins that are expensive to hold, wild and newly listed do worse over the next week than coins that are not. Two books are tested once, against a bar set before any number was seen.</p>
+      <p class="lead"><span id="ls2-role">The next rule under test.</span> LS2 asks whether coins that are expensive to hold, wild and newly listed do worse over the next week than coins that are not. Two books are tested once, against a bar set before any number was seen.</p>
       <div id="ls2-box"></div>
     </section>
   </div>
@@ -1873,15 +1873,22 @@ function renderDesk(d) {
 
 /* The LS2 card: how far the study is, then its one result. The page's own names for the two books, not the file's. */
 const LS2_BOOK = { three: 'Three rankings averaged', funding: 'Funding alone' };
-function ls2Checks(list, free) {
-  return keyList(list).map((g) => '<div class="row"><span><span aria-hidden="true" style="display:inline-block;width:18px">' + (g.ok === true ? '✓' : g.ok === false ? '✗' : '·') + '</span>' + deskText(g.text || g.name, free) + (g.detail ? ' <span class="mute">' + deskText(g.detail, free) + '</span>' : '') + '</span><span class="mute">' + (g.ok === true ? 'met' : g.ok === false ? 'not met' : 'not run') + '</span></div>').join('');
+/* What the desk does with an LS2 book. The file's held_by_desk is the book section 15 selects, from the night of the score on;
+   the desk changes books only at a Tuesday close, and takes none while it is stopped or switched off. */
+function ls2OnDesk(d, id) {
+  const D = deskInfo(d); if (!D.K || D.off || D.status === 'stopped') return '';
+  if (D.status === 'running' && LS2_ID[D.K.rule] === id) return 'held by the desk';
+  return (keyObj(d.ls2) || {}).held_by_desk === id ? 'next on the desk' : '';
 }
-function ls2Book(b, L, free) {
+function ls2Checks(list, free) {
+  return keyList(list).map((g) => '<div class="row"><span><span aria-hidden="true" style="display:inline-block;width:18px">' + (g.ok === true ? '✓' : g.ok === false ? '✗' : '·') + '</span>' + deskText(g.text || g.name, free) + (g.detail ? ' <span class="mute">' + deskText(g.detail, free) + '</span>' : '') + '</span><span class="mute" style="white-space:nowrap">' + (g.ok === true ? 'met' : g.ok === false ? 'not met' : 'not run') + '</span></div>').join('');
+}
+function ls2Book(b, L, free, role) {
   const S = keyObj(b.split) || {}, bar = isNum(L.bar) ? L.bar : 3.6, ci = keyList(b.ci_pct), wk = isNum(L.weeks) ? fmt.int(L.weeks) + ' weeks' : 'number of weeks not in the file';
   const name = LS2_BOOK[b.id] || deskText(b.name, free), both = (x, y) => isNum(x) && isNum(y) ? x + y : null;
   const part = (l, v, sub) => '<div class="row"><span class="l"' + (sub ? ' style="padding-left:12px"' : '') + '>' + l + '</span><span>' + plainPct(v, 3) + '</span></div>';
   const Q = keyList(b.quintiles_pct), P = keyList(b.periods), met = keyList(b.conditions).filter((c) => c.ok === true).length;
-  return '<div class="card"><h3>' + name + '<span>' + (L.held_by_desk === b.id ? '<span class="chip">held by the desk</span> ' : '') + '<span class="chip">' + esc(b.verdict || 'no verdict') + '</span></span></h3>' +
+  return '<div class="card"><h3>' + name + '<span style="display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end">' + (role ? '<span class="chip">' + role + '</span>' : '') + '<span class="chip">' + esc(String(b.verdict || 'no verdict').slice(0, 24)) + '</span></span></h3>' +
     '<div class="big">t ' + fmt.num(b.t, 2) + ' <span style="font-size:14px;font-weight:400;color:var(--text-2)">against ' + fmt.num(bar, 1) + ' to pass</span></div>' + (isNum(b.t) ? meterBar(b.t / bar) : '') +
     deskRow('Mean a week, after costs', plainPct(b.mean_pct) + ' <span class="mute">over ' + wk + '</span>') +
     (ci.length === 2 && ci.every(isNum) ? deskRow('95% interval', plainPct(ci[0]) + ' to ' + plainPct(ci[1])) : '') +
@@ -1894,7 +1901,8 @@ function ls2Book(b, L, free) {
       (Q.length ? '<p class="hint">Mean weekly return by fifth of the ranking, lowest to highest, ' + wk + ': ' + Q.map((q) => plainPct(q)).join(', ') + '.</p>' : '') + '</details>' : '') + '</div>';
 }
 function renderLs2(d) {
-  const L = keyObj(d.ls2), box = $('#ls2-box'), free = deskInfo(d).free;
+  const L = keyObj(d.ls2), box = $('#ls2-box'), D = deskInfo(d), free = D.free, roles = Object.keys(LS2_BOOK).map((id) => ls2OnDesk(d, id));
+  $('#ls2-role').textContent = roles.includes('held by the desk') ? 'The rule on the desk.' : roles.includes('next on the desk') ? 'The next rule for the desk.' : L && L.stage === 'scored' ? 'The test is done.' : 'The next rule under test.';
   if (!L) { deskStamp('age-ls2', null); box.innerHTML = '<div class="empty">' + (d.load_error ? 'data.json could not be loaded.' : 'Waiting: LS2 has not started. It collects the price and funding history first, then runs its checks, then scores once.') + '</div>'; return; }
   deskStamp('age-ls2', L.as_of);
   const T = keyObj(L.data) || {}, gates = ls2Checks(L.gates, free), books = keyList(L.books);
@@ -1902,15 +1910,18 @@ function renderLs2(d) {
   let html = '';
   if (L.stage === 'scored' && books.length) {
     const one = keyList(L.singles).filter((s) => isNum(s.mean_pct));
-    html = '<p class="hint" style="margin:0 0 10px">Scored once, on ' + (isNum(L.weeks) ? fmt.int(L.weeks) + ' weeks' : 'an unstated number of weeks') + span + '. All figures are percent of one side\'s notional, not of the book.</p><div class="two">' + books.map((b) => ls2Book(b, L, free)).join('') + '</div>' +
+    html = '<p class="hint" style="margin:0 0 10px">Scored once, on ' + (isNum(L.weeks) ? fmt.int(L.weeks) + ' weeks' : 'an unstated number of weeks') + span + '. All figures are percent of one side\'s notional, not of the book.</p><div class="two">' + books.map((b) => ls2Book(b, L, free, ls2OnDesk(d, b.id))).join('') + '</div>' +
       (one.length ? '<p class="hint">On their own, for information and without a verdict' + (isNum(L.weeks) ? ', over the same ' + fmt.int(L.weeks) + ' weeks' : '') + ': ' + one.map((s) => deskText(s.name, free).toLowerCase() + ' ' + plainPct(s.mean_pct) + ' a week (t ' + fmt.num(s.t, 2) + ')').join('; ') + '.</p>' : '') +
       (gates ? '<details class="sdet"><summary>The checks that ran before the score</summary><div class="card">' + gates + '</div></details>' : '');
   } else {
     const share = isNum(T.done) && isNum(T.total) && T.total > 0 ? T.done / T.total : null;
-    const now = { data: 'Collecting history', gates_failed: 'A check failed, so nothing was scored', gates_passed: 'All checks passed; the one scoring run is next', scored: 'Scored, but the file holds no result' }[L.stage] || 'Stage not named in the file';
+    // every contract is there and the data check still says no: nothing runs until that is settled, so it is not "collecting"
+    const all = share != null && share >= 1, refused = L.stage === 'data' && all && keyList(L.gates).some((g) => g.ok === false);
+    const now = refused ? 'Waiting: the data check has not passed' : { data: all ? 'History collected; the checks are next' : 'Collecting history', gates_failed: 'A check failed, so nothing was scored', gates_passed: 'All checks passed; the one scoring run is next', scored: 'Scored, but the file holds no result' }[L.stage] || 'Stage not named in the file';
     html = '<div class="card"><div class="big" style="font-size:18px">' + now + '</div>' +
       (share != null ? '<div style="margin-top:8px;font-size:13px">' + fmt.int(T.done) + ' of ' + fmt.int(T.total) + ' contracts collected <span class="mute">· ' + Math.floor(share * 100) + '%</span>' + meterBar(share) + '</div>' : '') +
       (gates ? '<h3 class="sub-h" style="margin:12px 0 4px">Checks</h3>' + gates : '') +
+      (refused ? '<div class="foot">Every contract is collected, but no score runs until this check passes. A contract that cannot be mended is left out only when a pull request names it with its reason.</div>' : '') +
       '<div class="foot">No return figure exists before the score. A pass needs a t of at least ' + fmt.num(isNum(L.bar) ? L.bar : 3.6, 1) + ' after costs, and four more conditions.</div></div>';
   }
   box.innerHTML = html;
