@@ -1738,9 +1738,11 @@ function deskInfo(d) {
 function renderDeskLine(d) {
   const el = $('#desk-line'); if (!el) return;
   const D = deskInfo(d), low = D.label[0].toLowerCase() + D.label.slice(1);
-  const state = { waiting: 'no book yet', missed: 'no book this week', flat: 'flat', stopped: 'stopped' }[D.status];
+  const entry = D.K ? deskEntry(D.K) : null;  // waiting is also the state after a missed week and after a restart, with a record
+  const wait = entry ? 'no book until the ' + esc(deskDay(entry)) + ' close' : isNum(D.start) ? 'no book now' : 'no book yet';
+  const state = { waiting: wait, missed: 'no book this week', flat: D.off ? 'switched off' : 'flat', stopped: 'stopped' }[D.status];
   el.innerHTML = '<a href="#desk">Paper desk</a>' + (d.load_error ? ' · not loaded' :
-    (isNum(D.start) && D.status !== 'waiting' ? ' ' + bookPct(D.start) + (D.since ? ' since ' + esc(shortDate(D.since)) : ' since the start') : '') +
+    (isNum(D.start) ? ' ' + bookPct(D.start) + (D.since ? ' since ' + esc(shortDate(D.since)) : ' since the start') : '') +
     [state, D.tag ? low : '', D.stale ? '<span class="wtxt">not marked since ' + esc(shortDate(D.stale)) + '</span>' : ''].filter(Boolean).map((x) => ' · ' + x).join(''));
 }
 
@@ -1771,51 +1773,72 @@ function deskSentence(D, hist) {
     ' (' + (known ? and(got.map((r) => fmt.int(r.weeks))) + ' weeks' : 'the file does not give their weeks') + ')' + (luck ? ', none distinguishable from luck' : '') + '. ' +
     hist.notes.map((n) => deskText(n, D.free).replace(/[.\s]+$/, '') + '. ').join('') + tail;
 }
-function deskNext(K, status) {
-  const today = new Date().toISOString().slice(0, 10), close = (keyObj(K.planned) || {}).for_close;
-  if (isDay(close) && close.slice(0, 10) >= today) return [deskDay(close), 'the paper trades below are entered at its close'];
-  if (status === 'stopped') return ['None', 'until you restart the desk'];
-  if (status === 'flat') return ['None', 'no rule to hold'];
+/* The close at which a frozen list is entered, or a stopped desk's way out, while it is still ahead. */
+function deskEntry(K) { const c = (keyObj(K.planned) || {}).for_close; return isDay(c) && c.slice(0, 10) >= new Date().toISOString().slice(0, 10) ? c.slice(0, 10) : null; }
+function deskNext(D) {
+  const K = D.K, status = D.status, today = new Date().toISOString().slice(0, 10), close = deskEntry(K);
+  if (status === 'stopped') return keyList(K.positions).length && isDay(K.exit_date) ? [deskDay(K.exit_date), K.exit_date < today ? 'the way out; not booked yet' : 'everything leaves at its close'] : ['None', 'until you restart the desk'];
+  if (close) return [deskDay(close), 'the paper trades below are made at its close'];
+  if (status === 'flat') return ['None', D.off ? 'the desk is switched off' : 'no rule to hold'];
+  if (status === 'waiting' && !K.rule) return ['None', 'no rule to hold yet'];
   if (status === 'missed' && isDay(K.week)) return [deskDay(addDays(K.week, 8)), 'next entry, at its close'];
   if (status === 'running' && isDay(K.exit_date)) return [deskDay(K.exit_date), K.exit_date < today ? 'the exit close; not booked yet' : "exit at its close, unless Monday's list keeps the name"];
   return ['Tuesday', 'next entry, at its close'];
 }
 function deskTiles(D) {
-  const K = D.K, B = keyObj(K.book) || {}, X = keyObj(K.exposure) || {}, nav = keyList((keyObj(K.nav) || {}).index), next = deskNext(K, D.status);
+  const K = D.K, B = keyObj(K.book) || {}, X = keyObj(K.exposure) || {}, nav = keyList((keyObj(K.nav) || {}).index), next = deskNext(D);
   const jump = keyList(K.stress).find((s) => /800/.test(String(s.name)));
   return deskTile('Book' + (D.since ? ', since ' + esc(shortDate(D.since)) : ', since the start'), bookPct(D.start) + (nav.filter(isNum).length > 2 ? ' <span class="mute">' + spark(nav) + '</span>' : ''),
       (isDay(K.as_of) ? esc(shortDate(K.as_of)) : 'last close') + ' ' + bookPct(B.day_pct) + ' · week ' + bookPct(B.week_pct) + '<br>index ' + fmt.num(B.index, 2)) +
     deskTile('Normal week', isNum(K.normal_week_pct) ? '±' + fmt.num(Math.abs(K.normal_week_pct), 2) + '%' : '–',
-      (isNum(K.normal_week_pct) ? "one standard deviation, from 90 days of today's weights" : 'not computed without open positions') + (jump && isNum(jump.pct) ? '<br>largest short up 800%: ' + bookPct(jump.pct, 1) : '')) +
+      (isNum(K.normal_week_pct) ? "one standard deviation, from 90 days of today's weights" : keyList(K.positions).length ? 'not computed: fewer than 60 days of prices on file' : 'not computed without open positions') + (jump && isNum(jump.pct) ? '<br>largest short up 800%: ' + bookPct(jump.pct, 1) : '')) +
     deskTile('Exposure', sizePct(X.long_pct) + ' long, ' + sizePct(X.short_pct) + ' short', 'BTC hedge ' + plainPct(X.btc_hedge_pct, 2) + ', percent of the book') +
     deskTile('Next date', esc(next[0]), esc(next[1]));
 }
 
-/* Paper trades, from the freeze until their entry close; what Monday's list named and the desk leaves out stays for the week. */
-function deskPlanned(D) {
+const DESK_SIZING = "Each weight is set by the coin's own volatility, with at most an eighth of a side in one name, both sides equal at entry, and BTC against the net beta.";
+/* The rule whose list is frozen, when it is not the rule held now. The file names it in planned.rule; without that field, its note
+   of a new epoch and the book LS2 selects say it. */
+function deskComing(D, d) {
+  const K = D.K, sel = (keyObj(d.ls2) || {}).held_by_desk;
+  const rule = (keyObj(K.planned) || {}).rule || (keyList(K.notes).some((n) => /new epoch opens/i.test(String(n))) ? Object.keys(LS2_ID).find((r) => LS2_ID[r] === sel) : null);
+  return DESK_RULE[rule] && rule !== K.rule ? rule : null;
+}
+/* Paper trades, from the freeze until their close; what Monday's list named and the desk leaves out stays for the week. After a
+   stop they are the way out, not a list. */
+function deskPlanned(D, d) {
   const P = keyObj(D.K.planned) || {}, today = new Date().toISOString().slice(0, 10), trades = keyList(P.trades);
   const left = keyList(P.dropped).map((x) => '<b>' + esc(x.symbol) + '</b>' + (x.reason ? ' (' + deskText(x.reason, D.free).replace(/[.\s]+$/, '') + ')' : ''));
   const leftHtml = left.length ? '<p class="hint" style="margin:8px 0 0">On the list but not traded: ' + left.join(', ') + '.</p>' : '';
   if (!isDay(P.for_close)) return { html: '', left: leftHtml };
   const when = esc(deskDay(P.for_close)), day = P.for_close.slice(0, 10);
   if (day < today) return { html: '', left: (trades.length ? '<p class="hint" style="margin:8px 0 0">The paper trades for the ' + when + ' close are not booked yet.</p>' : '') + leftHtml };
-  const body = trades.length ? fitTable([['Action', ''], ['Name', ''], ['From', 'num'], ['To', 'num']], trades.map((t) => [esc(t.action || '–'), '<b>' + esc(t.symbol) + '</b>', plainPct(t.from_pct), plainPct(t.to_pct)])) : '<div class="empty">No change: the book already holds the list.</div>';
-  return { html: deskSec(day === today ? "Paper trades for tonight's close" : 'Paper trades for the ' + when + ' close', 'The list is frozen. It is entered on paper at the ' + when + ' close, 24:00 UTC. Percent of the book; below zero is short.', body + leftHtml), left: '' };
+  // a name that stays is brought back to its weight: where that rounds to nothing it is named under the table, not listed
+  const tiny = trades.filter((t) => isNum(t.from_pct) && isNum(t.to_pct) && plainPct(t.from_pct) === plainPct(t.to_pct)), big = trades.filter((t) => !tiny.includes(t));
+  const body = (big.length ? fitTable([['Action', ''], ['Name', ''], ['From', 'num'], ['To', 'num']], big.map((t) => [esc(t.action || '–'), '<b>' + esc(t.symbol) + '</b>', plainPct(t.from_pct), plainPct(t.to_pct)])) : '<div class="empty">No change: the book already holds the list' + (tiny.length ? ', to 0.01% of the book' : '') + '.</div>') +
+    (tiny.length ? '<p class="hint" style="margin:8px 0 0">Changed by less than 0.01% of the book: ' + tiny.map((t) => esc(t.symbol)).join(', ') + '.</p>' : '');
+  const out = D.status === 'stopped', rule = out ? null : deskComing(D, d), tag = rule && DESK_LABEL[deskTag(d, rule)];
+  const lead = out ? 'The desk is stopped, so this is the way out: everything leaves on paper at the ' + when + ' close, 24:00 UTC.' :
+    'The list is frozen. It is entered on paper at the ' + when + ' close, 24:00 UTC.' + (rule ? ' It is the list of another rule than the one held now: ' + DESK_RULE[rule] + (tag ? ' (' + tag.toLowerCase() + ')' : '') + '.' : '') + (keyList(D.K.positions).length ? '' : ' ' + DESK_SIZING);
+  return { html: deskSec(day === today ? "Paper trades for tonight's close" : 'Paper trades for the ' + when + ' close', lead + ' Percent of the book; below zero is short.', body + leftHtml), left: '' };
 }
 function deskPositions(D, left) {
-  const K = D.K, rows = keyList(K.positions);
+  const K = D.K, rows = keyList(K.positions), week = (keyObj(K.book) || {}).week_pct;
+  // weight_pct is the weight at entry, percent of the book then. The size now follows the price, and is percent of the book now
+  const size = (r) => [r.weight_pct, r.entry, r.mark, week].every(isNum) && r.entry > 0 && week > -100 ? r.weight_pct * r.mark / r.entry / (1 + week / 100) : null;
+  const pct2 = (x) => isNum(x) ? fmt.num(x, 2) + '%' : '–';
   const est = (r) => r.funding_estimated ? ' <span class="wtxt">estimated</span>' : '';
   const fund = (r) => isNum(r.funding_bps_day) ? fmt.sgn(r.funding_bps_day, 1) + est(r) : '–' + est(r);
   const old = (r) => isDay(r.mark_date) && isDay(K.as_of) && r.mark_date < K.as_of ? ' <span class="wtxt">' + esc(shortDate(r.mark_date)) + '</span>' : '';
   const flags = (r) => keyList(r.flags).map((f) => '<span class="chip warn" style="white-space:normal">' + deskText(f, D.free) + '</span>').join(' ');
   const why = (r) => (r.reason ? deskText(r.reason, D.free) : 'No reason in the file.') + (r.exit_text ? '<div class="mute">Exit: ' + deskText(r.exit_text, D.free) + '</div>' : '');
   if (!rows.length) return D.status === 'running' || left ? deskSec('Positions', '', '<div class="empty">No open positions.</div>' + left) : '';
-  const wide = table([['Name', ''], ['Side', ''], ['Weight', 'num'], ['Entry', 'num'], ['Mark', 'num'], ['Price move', 'num'], ['Result', 'num'], ['Funding, bps a day', 'num'], ['Why, and the exit', 'wrap']],
-    rows.map((r) => ['<b>' + esc(r.symbol) + '</b>', esc(r.side), isNum(r.weight_pct) ? fmt.num(r.weight_pct, 2) + '%' : '–', deskPx(r.entry), deskPx(r.mark) + old(r), plainPct(r.moved_pct, 1), bookPct(r.pnl_pct, 3), fund(r), why(r) + (keyList(r.flags).length ? '<div class="chips">' + flags(r) + '</div>' : '')]), { stack: false });
-  const cards = rows.map((r) => '<details><summary><span><b>' + esc(r.symbol) + '</b> ' + esc(r.side) + (keyList(r.flags).length || old(r) || r.funding_estimated ? ' <span class="wtxt" title="has a flag">!</span>' : '') + '</span><span class="mute">' + (isNum(r.weight_pct) ? fmt.num(r.weight_pct, 2) + '%' : '–') + '</span><span>' + bookPct(r.pnl_pct, 3) + '</span></summary><div class="in">' +
-    '<div>' + why(r) + '</div>' + deskRow('Price', deskPx(r.entry) + ' to ' + deskPx(r.mark) + old(r) + ', ' + plainPct(r.moved_pct, 1)) + deskRow('Funding rate, bps a day', fund(r)) + (keyList(r.flags).length ? '<div class="chips">' + flags(r) + '</div>' : '') + '</div></details>').join('');
-  return deskSec('Positions', 'Held: ' + (DESK_RULE[K.rule] || 'no rule named') + (isDay(K.week) ? ', list of Monday ' + esc(shortDate(K.week)) : '') + '. Each weight is set by the coin\'s own volatility, with at most an eighth of a side in one name, both sides equal, and BTC against the net beta. Weight and result are percent of the book. Funding above zero: longs pay shorts.',
-    '<div class="desk-wide">' + wide + '</div><div class="desk-cards"><p class="hint" style="margin:8px 12px">Name, weight, result. Tap one for the reason and the exit.</p>' + cards + '</div>' + left);
+  const wide = table([['Name', ''], ['Side', ''], ['Weight at entry', 'num'], ['Size now', 'num'], ['Entry', 'num'], ['Mark', 'num'], ['Price move', 'num'], ['Result', 'num'], ['Funding, bps a day', 'num'], ['Why, and the exit', 'wrap']],
+    rows.map((r) => ['<b>' + esc(r.symbol) + '</b>', esc(r.side), pct2(r.weight_pct), pct2(size(r)), deskPx(r.entry), deskPx(r.mark) + old(r), plainPct(r.moved_pct, 1), bookPct(r.pnl_pct, 3), fund(r), why(r) + (keyList(r.flags).length ? '<div class="chips">' + flags(r) + '</div>' : '')]), { stack: false });
+  const cards = rows.map((r) => '<details><summary><span><b>' + esc(r.symbol) + '</b> ' + esc(r.side) + (keyList(r.flags).length || old(r) || r.funding_estimated ? ' <span class="wtxt" title="has a flag">!</span>' : '') + '</span><span class="mute">' + pct2(size(r)) + '</span><span>' + bookPct(r.pnl_pct, 3) + '</span></summary><div class="in">' +
+    '<div>' + why(r) + '</div>' + deskRow('Size', pct2(r.weight_pct) + ' at entry, ' + pct2(size(r)) + ' now') + deskRow('Price', deskPx(r.entry) + ' to ' + deskPx(r.mark) + old(r) + ', ' + plainPct(r.moved_pct, 1)) + deskRow('Funding rate, bps a day', fund(r)) + (keyList(r.flags).length ? '<div class="chips">' + flags(r) + '</div>' : '') + '</div></details>').join('');
+  return deskSec('Positions', 'Held: ' + (DESK_RULE[K.rule] || 'no rule named') + (isDay(K.week) ? ', list of Monday ' + esc(shortDate(K.week)) : '') + '. ' + DESK_SIZING + ' From then on a size moves with its price: a short that rises grows. Weight, size and result are percent of the book. Funding above zero: longs pay shorts.',
+    '<div class="desk-wide">' + wide + '</div><div class="desk-cards"><p class="hint" style="margin:8px 12px">Name, size now, result. Tap one for the weight at entry, the reason and the exit.</p>' + cards + '</div>' + left);
 }
 function deskParts(D) {
   const A = keyObj(D.K.attribution) || {}, cols = [A.day, A.week, A.start].map((x) => keyObj(x) || {});
@@ -1846,7 +1869,7 @@ function deskLive(D, hist) {
   const live = '<div class="card">' + deskRow('Weeks counted', (n == null ? '–' : fmt.int(n)) + (isNum(L.missed) ? ' <span class="mute">· ' + fmt.int(L.missed) + ' missed</span>' : '')) +
     deskRow('Mean a week', bookPct(L.mean_pct, 3) + (isNum(L.mean_pct) ? over(n) : '')) + deskRow('Without its best week', bookPct(L.mean_ex_best_pct, 3) + (isNum(L.mean_ex_best_pct) ? over(n - 1) : '')) +
     deskRow('t', fmt.num(L.t, 2)) + deskRow('Weeks above zero', hit) +
-    (isNum(N.week) ? deskRow('Next look', 'after ' + fmt.int(N.week) + ' weeks') + '<div class="foot">Confirmed there if t is at least ' + fmt.num(N.bar, 2) + (N.week >= 52 ? '; stopped if the mean is at or below 0' : '; too early to stop on the mean') + '.' + (K.rule === 'ALT_LS' ? ' Confirmation would not change the label: this rule has already failed its test.' : '') + '</div>' : '') +
+    (isNum(N.week) && !L.stopped ? deskRow('Next look', 'after ' + fmt.int(N.week) + ' weeks') + '<div class="foot">Confirmed there if t is at least ' + fmt.num(N.bar, 2) + (N.week >= 52 ? '; stopped if the mean is at or below 0' : '; too early to stop on the mean') + '.' + (K.rule === 'ALT_LS' ? ' Confirmation would not change the label: this rule has already failed its test.' : '') + '</div>' : '') +
     (L.stopped ? deskRow('Stopped', typeof L.stopped === 'string' ? deskText(isDay(L.stopped) && L.stopped.length === 10 ? shortDate(L.stopped) : L.stopped, D.free) : 'yes') : '') + '</div>' +
     (W.length ? '<details class="sdet"><summary>Every week, newest first</summary>' + fitTable([['Week of', ''], ['Result', 'num'], ['Status', '']], W.map((w) => [esc(w.week || '–'), bookPct(w.pct, 3), deskText(w.status || '–', D.free)]), { tall: true }) + '</details>' : '');
   return deskSec('Is it working?', 'The past test is in percent of one side\'s notional, after costs; the live record is in percent of the book. Only weeks frozen on time count.',
@@ -1860,7 +1883,7 @@ function renderDesk(d) {
     $('#desk-lead').textContent = 'A paper book: it places no orders.';
     $('#desk-top').innerHTML = say(esc(D.text)); $('#desk-box').innerHTML = ''; deskStamp('age-desk', null); return;
   }
-  const hist = deskHistory(K, d), plan = deskPlanned(D), running = D.status === 'running';
+  const hist = deskHistory(K, d), plan = deskPlanned(D, d), running = D.status === 'running';
   $('#desk-lead').innerHTML = deskSentence(D, hist);
   const age = D.stale ? (D.status === 'waiting' ? 'Not updated since ' + esc(shortDate(D.stale)) + '.' : 'Not marked since ' + esc(shortDate(D.stale)) + '. Figures are from that close.') : '';
   const notes = keyList(K.notes).map((n) => deskText(n, D.free)).join(' ');
