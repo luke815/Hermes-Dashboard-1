@@ -1,0 +1,278 @@
+{
+ "schema": 1,
+ "generated_at": "2026-12-18T10:10:38Z",
+ "about": "The long/short board's open week marked to the live Binance price, in percent. Equal weight, as the ledger's rule. No position size is shown.",
+ "labels": {
+  "price_move_pct": "the price since the entry close, in percent: up is up, for a long and for a short",
+  "result_pct": "what the side made: a long's is its price move; a short's is the price move with the sign turned, so a short gains when its price falls",
+  "vs_btc_pct": "the price move minus BTC's move over the same time",
+  "spread_pct": "the long average price move minus the short average price move: the long result plus the short result; null without a priced name on each side",
+  "avg": "equal weight over the priced names of a side, as the ledger's rule weighs them",
+  "rounding": "a name's figures to 0.1, as the Telegram alerts round them; the side averages and the spread to 0.01"
+ },
+ "week": {
+  "week": "2026-12-14",
+  "status": "open",
+  "entry_date": "2026-12-15",
+  "entry_at": "2026-12-16T00:00:00Z",
+  "exit_date": "2026-12-22",
+  "exit_at": "2026-12-23T00:00:00Z",
+  "listed_at": null,
+  "not_positions": [
+   {
+    "side": "long",
+    "symbol": "RIVER",
+    "why": "written after the week's entry close: kept as a record, never a position"
+   }
+  ],
+  "paper": {
+   "week": "2026-12-14",
+   "status": "none",
+   "rule": null,
+   "frozen_at": null,
+   "held": null,
+   "left_out": [],
+   "same_list": null,
+   "text": "The paper desk's book had not started by this week: it froze no list of this week or an earlier one, and its book starts with the first list it freezes, so it holds nothing this week."
+  }
+ },
+ "longs": [
+  {
+   "symbol": "PIEVERSE",
+   "entry": 4.4123,
+   "entry_from": "data/panel_xs",
+   "price": 4.0611,
+   "price_move_pct": -8.0,
+   "result_pct": -8.0,
+   "vs_btc_pct": -7.9,
+   "fund_date": "2026-12-17",
+   "listed_late": null,
+   "why_unpriced": null,
+   "paper": null
+  },
+  {
+   "symbol": "INIT",
+   "entry": 0.15535,
+   "entry_from": "data/panel_xs",
+   "price": 0.25752,
+   "price_move_pct": 65.8,
+   "result_pct": 65.8,
+   "vs_btc_pct": 65.8,
+   "fund_date": "2026-12-17",
+   "listed_late": null,
+   "why_unpriced": null,
+   "paper": null
+  },
+  {
+   "symbol": "SKYAI",
+   "entry": 0.05294,
+   "entry_from": "data/panel_xs",
+   "price": 0.04962,
+   "price_move_pct": -6.3,
+   "result_pct": -6.3,
+   "vs_btc_pct": -6.2,
+   "fund_date": "2026-12-17",
+   "listed_late": null,
+   "why_unpriced": null,
+   "paper": null
+  },
+  {
+   "symbol": "STRK",
+   "entry": 0.04362,
+   "entry_from": "data/panel_xs",
+   "price": 0.0415034,
+   "price_move_pct": -4.9,
+   "result_pct": -4.9,
+   "vs_btc_pct": -4.8,
+   "fund_date": "2026-12-17",
+   "listed_late": null,
+   "why_unpriced": null,
+   "paper": null
+  }
+ ],
+ "shorts": [
+  {
+   "symbol": "ZRO",
+   "entry": 0.6033,
+   "entry_from": "data/panel_xs",
+   "price": 0.652519,
+   "price_move_pct": 8.2,
+   "result_pct": -8.2,
+   "vs_btc_pct": 8.2,
+   "fund_date": "2026-12-17",
+   "listed_late": null,
+   "why_unpriced": null,
+   "paper": null
+  },
+  {
+   "symbol": "JCT",
+   "entry": 0.000818,
+   "entry_from": "data/panel_xs",
+   "price": 0.0007775,
+   "price_move_pct": -5.0,
+   "result_pct": 5.0,
+   "vs_btc_pct": -4.9,
+   "fund_date": "2026-12-17",
+   "listed_late": null,
+   "why_unpriced": null,
+   "paper": null
+  },
+  {
+   "symbol": "EVAA",
+   "entry": 0.5332,
+   "entry_from": "data/panel_xs",
+   "price": 0.5164,
+   "price_move_pct": -3.2,
+   "result_pct": 3.2,
+   "vs_btc_pct": -3.1,
+   "fund_date": "2026-12-17",
+   "listed_late": null,
+   "why_unpriced": null,
+   "paper": null
+  },
+  {
+   "symbol": "WLFI",
+   "entry": 0.0061,
+   "entry_from": "data/panel_xs",
+   "price": 0.006615,
+   "price_move_pct": 8.4,
+   "result_pct": -8.4,
+   "vs_btc_pct": 8.5,
+   "fund_date": "2026-12-17",
+   "listed_late": null,
+   "why_unpriced": null,
+   "paper": null
+  }
+ ],
+ "sides": {
+  "long": {
+   "names": 4,
+   "priced": 4,
+   "avg_price_move_pct": 11.67,
+   "avg_result_pct": 11.67,
+   "avg_vs_btc_pct": 11.74
+  },
+  "short": {
+   "names": 4,
+   "priced": 4,
+   "avg_price_move_pct": 2.12,
+   "avg_result_pct": -2.12,
+   "avg_vs_btc_pct": 2.2
+  }
+ },
+ "spread_pct": 9.55,
+ "btc": {
+  "entry": 44281.3,
+  "price": 44250.2,
+  "move_pct": -0.07,
+  "why_unpriced": null
+ },
+ "unpriced": [],
+ "prices": {
+  "as_of": "2026-12-18T10:10:20Z",
+  "source": "data/intraday/marks.json",
+  "kind": "Binance mark price",
+  "max_age_min": 20,
+  "stale": false,
+  "why": null
+ },
+ "funding": {
+  "max_age_days": 3,
+  "rule": "the board's crowding filter reads a name's funding only when the reading is at most 3 days older than the list's date (owner decision 2026-12-17); a name without one is not filtered",
+  "names_from": "board_universe",
+  "names": 61,
+  "ref_day": "2026-12-17",
+  "fresh": 61,
+  "stale": 0,
+  "none": 0,
+  "newest": "2026-12-17",
+  "oldest": "2026-12-17",
+  "stale_names": [],
+  "none_names": [],
+  "at_build": {
+   "as_of": "2026-12-17",
+   "universe": 61,
+   "fresh": 61,
+   "stale": 0,
+   "none": 0,
+   "newest_stale": null
+  }
+ },
+ "board": {
+  "as_of": "2026-12-17",
+  "built_at": "2026-12-18T09:24:48Z",
+  "universe": 61,
+  "mode": "xs",
+  "rebuilt_by": "the daily refresh at 06:35 UTC",
+  "next_build_at": "2026-12-19T06:35:00Z"
+ },
+ "next_list": {
+  "week": "2026-12-21",
+  "listed": false,
+  "listed_at": null,
+  "list_day": "2026-12-22",
+  "writer": "paper_desk",
+  "listed_by": "the board, at the paper desk's run at :50 each hour on 2026-12-22 or the daily refresh at 06:35 UTC, whichever comes first once nothing is missing, and from 16:00 UTC on 2026-12-22 with what is on file: by the 16:50 UTC run at the latest",
+  "waits": {
+   "day": "2026-12-21",
+   "append_done": false,
+   "bars": {
+    "on_file": false,
+    "names": 0,
+    "of": 61,
+    "btc": false
+   },
+   "funded": 0,
+   "of": 61,
+   "needed": 60,
+   "until": "2026-12-22T16:00:00Z",
+   "ready": false,
+   "text": "waits for panel_append to be done with 2026-12-21 (ops/panel_append_state.json: 2026-12-17) and 2026-12-21's funding: 0 of the 61 names have it, 60 needed"
+  },
+  "late": false,
+  "write_at": "2026-12-22T16:50:00Z",
+  "entry_date": "2026-12-22",
+  "entry_at": "2026-12-23T00:00:00Z",
+  "longs": [],
+  "shorts": [],
+  "paper": {
+   "week": "2026-12-21",
+   "status": "not_frozen",
+   "rule": null,
+   "frozen_at": null,
+   "held": null,
+   "left_out": [],
+   "same_list": null,
+   "text": "Not frozen by the paper desk yet: it freezes the list at its first run after the board writes it."
+  }
+ },
+ "history_test": {
+  "verdict": "failed",
+  "rule": "the pre-registered pass rule (research/outside/ALT_LS_PREREG.md): the weekly spread has the same sign in train, validation and test, validation |t| is 2.5 or more, train and validation hold 40 weeks or more, and the 2026 hit rate is above 0.5 over at least 20 weeks of the live ledger",
+  "periods": [
+   {
+    "name": "train",
+    "span": "to 2024-06-30",
+    "weeks": 38,
+    "spread_pct_week": -0.25,
+    "t": -0.22
+   },
+   {
+    "name": "validation",
+    "span": "2024-07-01 to 2025-12-31",
+    "weeks": 79,
+    "spread_pct_week": 0.19,
+    "t": 0.18
+   },
+   {
+    "name": "test",
+    "span": "2026",
+    "weeks": 49,
+    "spread_pct_week": 1.68,
+    "t": 0.45
+   }
+  ],
+  "text": "This rule failed its history test: the weekly long-minus-short spread was -0.25% (train, 38 weeks, t -0.22), +0.19% (validation, 79 weeks, t 0.18), +1.68% (test, 49 weeks, t 0.45); none is distinguishable from luck. The test needs the same sign in all three periods and a validation |t| of 2.5 or more."
+ },
+ "problems": []
+}
