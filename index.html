@@ -2311,6 +2311,9 @@ const LSL = (() => {
     const N = obj(K.next_list); if (!isDayStr(N.week)) return '';
     const by = (String(N.listed_by || '').match(/\d\d:\d\d UTC/) || ['daily'])[0];
     if (N.listed) return '<b>Next list, week of ' + esc(wd(N.week)) + ':</b> fixed' + (isDayStr(N.listed_at) ? ' on ' + esc(day(N.listed_at)) : '') + ': long ' + (words(N.longs).map(esc).join(', ') || 'none') + '; short ' + (words(N.shorts).map(esc).join(', ') || 'none') + '. It is entered at the ' + esc(wd(N.entry_date)) + ' close.';
+    /* the Tuesday refresh did not write it: a later one does, after its entry close, and it is a position from that
+       close, each name listed late (scripts/ls_live.py next_list: late, write_at) */
+    if (N.late === true) return '<b>Next list, week of ' + esc(wd(N.week)) + ':</b> not fixed by the ' + esc(by) + ' refresh on ' + esc(wd(N.list_day)) + '. The next daily refresh' + (ms(N.write_at) != null ? ', at ' + esc(at(N.write_at)) + ',' : '') + ' fixes it after its entry at the ' + esc(wd(N.entry_date)) + ' close; it is held from that close, each name marked as listed late.';
     const due = ms(N.entry_at), past = due != null && due <= Date.now();
     return '<b>Next list, week of ' + esc(wd(N.week)) + ':</b> fixed from that Monday\'s close by the ' + esc(by) + ' refresh on ' + esc(wd(N.list_day)) + ' and entered at the ' + esc(wd(N.entry_date)) + ' close' + (past ? ', which has passed: this reading is older than that.' : '.' + (obj(K.week).status === 'open' ? ' Until then these baskets stay as they are.' : ''));
   }
@@ -2386,7 +2389,7 @@ const LSL = (() => {
     const a = '<a href="#alts">Long/short this week</a>';
     if (!K) return a + ': ' + (rootNote === 'not read yet' ? 'reading…' : '<span class="mute">the running result is not on the page (ls_live.json ' + esc(rootNote) + '); the board is on the Alts tab</span>');
     const W = obj(K.week), N = obj(K.next_list), P = K.prices && typeof K.prices === 'object' ? K.prices : null, S = obj(K.sides), B = obj(K.btc);
-    if (W.status !== 'open') return a + ': ' + (W.status === 'none' ? 'no basket open' : 'the reading has no week in it') + (isDayStr(N.entry_date) ? ' · next list entered at the ' + esc(wd(N.entry_date)) + ' close' : '');
+    if (W.status !== 'open') return a + ': ' + (W.status === 'none' ? 'no basket open' : 'the reading has no week in it') + (N.late === true && isDayStr(N.week) ? ' · the list of the week of ' + esc(wd(N.week)) + ' is late: the next daily refresh writes it' : isDayStr(N.entry_date) ? ' · next list entered at the ' + esc(wd(N.entry_date)) + ' close' : '');
     const ph = P && ms(P.as_of) != null ? hrs(P.as_of) : null, exitAt = ms(W.exit_at), lo = obj(S.long).avg_result_pct, sh = obj(S.short).avg_result_pct;
     const since = ' since the ' + esc(wd(W.entry_date)) + ' close';
     const parts = [
