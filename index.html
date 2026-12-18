@@ -2886,15 +2886,25 @@ const LSL = (() => {
       return head + 'fixed' + (isDayStr(N.listed_at) ? ' on ' + esc(day(N.listed_at)) : '') + ': long ' + (words(N.longs).map(nm).join(', ') || 'none') + '; short ' + (words(N.shorts).map(nm).join(', ') || 'none') + '. ' + into + '.' +
         paperSays(N, P, deskOf(N.week)) + alsoHeld(deskOf(N.week), names);
     }
-    if (isLate(K, N))
-      return head + '<span class="wtxt">late</span>: no run wrote it before its entry at the ' + tue + ' close, 24:00 UTC. The next daily refresh' + (ms(N.write_at) != null ? ', at ' + esc(at(N.write_at)) + ',' : '') +
+    if (isLate(K, N)) {
+      // scripts/ls_live.py from 2026-12-18: waits.bars.on_file false (write_at null) while Monday's daily bars are not stored;
+      // no refresh can write the list before they are
+      const Lw = obj(N.waits), Lb = obj(Lw.bars), noBarsL = Lb.on_file === false || (ms(N.write_at) == null && Lw.append_done === false);
+      const by = noBarsL ? " The first daily refresh after Monday's daily bars are stored" + (isNum(Lb.names) && isNum(Lb.of) ? ' (' + int(Lb.names) + ' of ' + int(Lb.of) + ' names have one so far' + (Lb.btc === false ? ', BTC not yet' : '') + ')' : '') :
+        ' The next daily refresh' + (ms(N.write_at) != null ? ', at ' + esc(at(N.write_at)) + ',' : '');
+      return head + '<span class="wtxt">late</span>: no run wrote it before its entry at the ' + tue + ' close, 24:00 UTC.' + by +
         ' writes it, and its coins then count from that close, each marked as listed late.' + (P.status === 'none' ? ' The paper desk does not take this list.' : paperSays(N, P, deskOf(N.week)));
+    }
     if (entry != null && entry <= Date.now()) return head + 'not written when this reading was made, and its entry at the ' + tue + ' close has passed since: this reading is older than that.';
     // not written yet, its entry close ahead: pending, not late
     // what it waits for, from the Monday's close (the Tuesday's 00:00 UTC) on: before it, all of it. From 16:00 UTC (waits.until)
     // the board makes do with the funding on file, never without Monday's bars: a reading that still waits then waits for those
     const untilMs = ms(obj(N.waits).until), makesDo = untilMs != null && untilMs <= Date.now();
-    const Wt = obj(isDayStr(N.entry_date) && Date.now() >= ms(N.entry_date.slice(0, 10) + 'T00:00:00Z') && obj(N.waits).ready !== true ? N.waits : null), wa = ms(N.write_at), wait = [Wt.append_done === false ? "Monday's daily bars to be stored" : '',
+    const Wt = obj(isDayStr(N.entry_date) && Date.now() >= ms(N.entry_date.slice(0, 10) + 'T00:00:00Z') && obj(N.waits).ready !== true ? N.waits : null), wa = ms(N.write_at);
+    // waits.bars (from 2026-12-18) is exact: the board cannot write the list without Monday's bars at any hour. append_done
+    // counts only before 16:00 (the board then makes do) or for an older key that has no bars block
+    const Bw = Wt.bars && typeof Wt.bars === 'object' ? Wt.bars : null, noBars = Bw ? Bw.on_file === false || (!makesDo && Wt.append_done === false) : Wt.append_done === false;
+    const wait = [noBars ? "Monday's daily bars to be stored" + (Bw && Bw.on_file === false && isNum(Bw.names) && isNum(Bw.of) ? ' (' + int(Bw.names) + ' of ' + int(Bw.of) + ' names have one so far' + (Bw.btc === false ? ', BTC not yet' : '') + ')' : '') : '',
       !makesDo && isNum(Wt.funded) && isNum(Wt.needed) && Wt.funded < Wt.needed ? "Monday's funding (" + int(Wt.funded) + ' of ' + int(Wt.of) + ' names have it, ' + int(Wt.needed) + ' are needed)' : ''].filter(Boolean);
     // write_at (scripts/ls_live.py from 2026-12-18): the run that writes it if nothing it waits for is missing then, the desk's
     // 16:50 run (16:00 on, with what is on file) if something is, or, past the desk's last run before the close, the next refresh
@@ -2902,7 +2912,7 @@ const LSL = (() => {
     const lateNext = (by) => by + ', at ' + when + ', is after its entry close, so its coins will be marked as listed late.';
     const who = N.writer === 'paper_desk' ? (after ? lateNext("The paper desk's last run before its entry close has passed: the next daily refresh") :
         ready && when ? 'Nothing it waits for is missing, so the next run writes it, at ' + when + '.' :
-        makesDo && Wt.append_done === false ? "Since 16:00 UTC on " + tue + " the board makes do with the funding on file, but not without Monday's daily bars: the paper desk's first run (:50 each hour) after they are stored writes it." :
+        makesDo && noBars ? "Since 16:00 UTC on " + tue + " the board makes do with the funding on file, but not without Monday's daily bars: the paper desk's first run (:50 each hour) after they are stored writes it." :
         "The board writes it at the paper desk's next run (:50 each hour) or the 06:35 UTC refresh once Monday's bars and funding are on file, and from 16:00 UTC on " + tue + ' with what is on file' + (when ? ': by ' + when + ' at the latest' : '') + '.') :
       N.writer === 'daily_refresh' ? (after ? lateNext('Only the daily refresh writes it, as the paper desk does not take this list: the next one') :
         'Only the daily refresh writes it, as the paper desk does not take this list: at ' + (when || '06:35 UTC on ' + tue) + ' if Monday\'s bars and funding are on file by then, else the next one, after its entry close.') :
