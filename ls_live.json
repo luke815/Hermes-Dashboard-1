@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "generated_at": "2026-12-23T00:10:01Z",
+ "generated_at": "2026-12-23T01:10:01Z",
  "about": "The long/short board's open week marked to the live Binance price, in percent. Equal weight, as the ledger's rule. No position size is shown.",
  "labels": {
   "price_move_pct": "the price since the entry close, in percent: up is up, for a long and for a short",
@@ -36,200 +36,169 @@
  "longs": [
   {
    "symbol": "POWER",
-   "entry": null,
-   "entry_from": null,
-   "price": 0.151278,
-   "price_move_pct": null,
-   "result_pct": null,
-   "vs_btc_pct": null,
+   "entry": 0.15058,
+   "entry_from": "data/panel_xs",
+   "price": 0.15064,
+   "price_move_pct": 0.0,
+   "result_pct": 0.0,
+   "vs_btc_pct": 1.2,
    "fund_date": "2026-12-21",
    "listed_late": null,
-   "why_unpriced": "the 2026-12-22 close is not on data/panel_xs yet: panel_append adds it after 00:00 UTC",
+   "why_unpriced": null,
    "paper": {
     "held": true,
     "why": null,
-    "entry": null
+    "entry": 0.15058
    }
   },
   {
    "symbol": "INIT",
-   "entry": null,
-   "entry_from": null,
-   "price": 0.182266,
-   "price_move_pct": null,
-   "result_pct": null,
-   "vs_btc_pct": null,
+   "entry": 0.18693,
+   "entry_from": "data/panel_xs",
+   "price": 0.177426,
+   "price_move_pct": -5.1,
+   "result_pct": -5.1,
+   "vs_btc_pct": -3.9,
    "fund_date": "2026-12-21",
    "listed_late": null,
-   "why_unpriced": "the 2026-12-22 close is not on data/panel_xs yet: panel_append adds it after 00:00 UTC",
+   "why_unpriced": null,
    "paper": {
     "held": true,
     "why": null,
-    "entry": null
+    "entry": 0.18693
    }
   },
   {
    "symbol": "RIVER",
-   "entry": null,
-   "entry_from": null,
-   "price": 1.10656,
-   "price_move_pct": null,
-   "result_pct": null,
-   "vs_btc_pct": null,
+   "entry": 1.1189,
+   "entry_from": "data/panel_xs",
+   "price": 1.10045,
+   "price_move_pct": -1.6,
+   "result_pct": -1.6,
+   "vs_btc_pct": -0.4,
    "fund_date": "2026-12-21",
    "listed_late": null,
-   "why_unpriced": "the 2026-12-22 close is not on data/panel_xs yet: panel_append adds it after 00:00 UTC",
+   "why_unpriced": null,
    "paper": {
     "held": true,
     "why": null,
-    "entry": null
+    "entry": 1.1189
    }
   },
   {
    "symbol": "STRK",
-   "entry": null,
-   "entry_from": null,
-   "price": 0.05657,
-   "price_move_pct": null,
-   "result_pct": null,
-   "vs_btc_pct": null,
+   "entry": 0.05683,
+   "entry_from": "data/panel_xs",
+   "price": 0.0555028,
+   "price_move_pct": -2.3,
+   "result_pct": -2.3,
+   "vs_btc_pct": -1.1,
    "fund_date": "2026-12-21",
    "listed_late": null,
-   "why_unpriced": "the 2026-12-22 close is not on data/panel_xs yet: panel_append adds it after 00:00 UTC",
+   "why_unpriced": null,
    "paper": {
     "held": true,
     "why": null,
-    "entry": null
+    "entry": 0.05683
    }
   }
  ],
  "shorts": [
   {
    "symbol": "XPL",
-   "entry": null,
-   "entry_from": null,
-   "price": 0.0241889,
-   "price_move_pct": null,
-   "result_pct": null,
-   "vs_btc_pct": null,
+   "entry": 0.02423,
+   "entry_from": "data/panel_xs",
+   "price": 0.0239922,
+   "price_move_pct": -1.0,
+   "result_pct": 1.0,
+   "vs_btc_pct": 0.2,
    "fund_date": "2026-12-21",
    "listed_late": null,
-   "why_unpriced": "the 2026-12-22 close is not on data/panel_xs yet: panel_append adds it after 00:00 UTC",
+   "why_unpriced": null,
    "paper": {
     "held": true,
     "why": null,
-    "entry": null
+    "entry": 0.02423
    }
   },
   {
    "symbol": "BULLA",
    "entry": 0.005128,
    "entry_from": "data/panel_xs",
-   "price": 0.00509265,
-   "price_move_pct": -0.7,
-   "result_pct": 0.7,
-   "vs_btc_pct": -0.6,
+   "price": 0.00508758,
+   "price_move_pct": -0.8,
+   "result_pct": 0.8,
+   "vs_btc_pct": 0.4,
    "fund_date": "2026-12-21",
    "listed_late": null,
    "why_unpriced": null,
    "paper": {
     "held": true,
     "why": null,
-    "entry": null
+    "entry": 0.005128
    }
   },
   {
    "symbol": "AKE",
    "entry": 0.0003911,
    "entry_from": "data/panel_xs",
-   "price": 0.0003899,
-   "price_move_pct": -0.3,
-   "result_pct": 0.3,
-   "vs_btc_pct": -0.2,
+   "price": 0.0003869,
+   "price_move_pct": -1.1,
+   "result_pct": 1.1,
+   "vs_btc_pct": 0.1,
    "fund_date": "2026-12-21",
    "listed_late": null,
    "why_unpriced": null,
    "paper": {
     "held": true,
     "why": null,
-    "entry": null
+    "entry": 0.0003911
    }
   },
   {
    "symbol": "EVAA",
-   "entry": null,
-   "entry_from": null,
-   "price": 0.464071,
-   "price_move_pct": null,
-   "result_pct": null,
-   "vs_btc_pct": null,
+   "entry": 0.466,
+   "entry_from": "data/panel_xs",
+   "price": 0.461958,
+   "price_move_pct": -0.9,
+   "result_pct": 0.9,
+   "vs_btc_pct": 0.3,
    "fund_date": "2026-12-21",
    "listed_late": null,
-   "why_unpriced": "the 2026-12-22 close is not on data/panel_xs yet: panel_append adds it after 00:00 UTC",
+   "why_unpriced": null,
    "paper": {
     "held": true,
     "why": null,
-    "entry": null
+    "entry": 0.466
    }
   }
  ],
  "sides": {
   "long": {
    "names": 4,
-   "priced": 0,
-   "avg_price_move_pct": null,
-   "avg_result_pct": null,
-   "avg_vs_btc_pct": null
+   "priced": 4,
+   "avg_price_move_pct": -2.26,
+   "avg_result_pct": -2.26,
+   "avg_vs_btc_pct": -1.06
   },
   "short": {
    "names": 4,
-   "priced": 2,
-   "avg_price_move_pct": -0.5,
-   "avg_result_pct": 0.5,
-   "avg_vs_btc_pct": -0.37
+   "priced": 4,
+   "avg_price_move_pct": -0.93,
+   "avg_result_pct": 0.93,
+   "avg_vs_btc_pct": 0.27
   }
  },
- "spread_pct": null,
+ "spread_pct": -1.33,
  "btc": {
   "entry": 48020.2,
-  "price": 47961.0,
-  "move_pct": -0.12,
+  "price": 47443.8,
+  "move_pct": -1.2,
   "why_unpriced": null
  },
- "unpriced": [
-  {
-   "side": "long",
-   "symbol": "POWER",
-   "why": "the 2026-12-22 close is not on data/panel_xs yet: panel_append adds it after 00:00 UTC"
-  },
-  {
-   "side": "long",
-   "symbol": "INIT",
-   "why": "the 2026-12-22 close is not on data/panel_xs yet: panel_append adds it after 00:00 UTC"
-  },
-  {
-   "side": "long",
-   "symbol": "RIVER",
-   "why": "the 2026-12-22 close is not on data/panel_xs yet: panel_append adds it after 00:00 UTC"
-  },
-  {
-   "side": "long",
-   "symbol": "STRK",
-   "why": "the 2026-12-22 close is not on data/panel_xs yet: panel_append adds it after 00:00 UTC"
-  },
-  {
-   "side": "short",
-   "symbol": "XPL",
-   "why": "the 2026-12-22 close is not on data/panel_xs yet: panel_append adds it after 00:00 UTC"
-  },
-  {
-   "side": "short",
-   "symbol": "EVAA",
-   "why": "the 2026-12-22 close is not on data/panel_xs yet: panel_append adds it after 00:00 UTC"
-  }
- ],
+ "unpriced": [],
  "prices": {
-  "as_of": "2026-12-23T00:05:20Z",
+  "as_of": "2026-12-23T01:05:20Z",
   "source": "data/intraday/marks.json",
   "kind": "Binance mark price",
   "max_age_min": 20,
@@ -279,7 +248,7 @@
    "bars": {
     "on_file": false,
     "names": 0,
-    "of": 14,
+    "of": 61,
     "btc": false
    },
    "funded": 0,
@@ -287,7 +256,7 @@
    "needed": 0,
    "until": "2026-12-29T16:00:00Z",
    "ready": false,
-   "text": "waits for panel_append to be done with 2026-12-28 (ops/panel_append_state.json: 2026-12-21)"
+   "text": "waits for panel_append to be done with 2026-12-28 (ops/panel_append_state.json: 2026-12-22)"
   },
   "late": false,
   "write_at": "2026-12-29T16:50:00Z",
